@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+# chaves privadas dos certificados (cenários com TLS) nunca vão para o Git
+certs/*.key

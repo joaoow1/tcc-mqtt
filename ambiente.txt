@@ -1,0 +1,12 @@
+Distributor ID:	Ubuntu
+Description:	Ubuntu 26.04.1 LTS
+Release:	26.04
+Codename:	resolute
+7.0.0-34-generic
+               total       usada       livre    compart.  buff/cache  disponível
+Mem.:           15Gi       3,8Gi       9,1Gi       617Mi       3,0Gi        11Gi
+Docker version 29.8.1, build 4a63305
+Docker Compose version v5.5.1
+Python 3.14.4
+Version: 2.1.0
+mosquitto_pub is a simple mqtt client that will publish a message on a single topic and exit.

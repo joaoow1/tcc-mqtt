@@ -1,0 +1,59 @@
+# Esqueleto do ambiente experimental - cenário (i): sem segurança
+#
+# Uso:
+#   docker compose up -d --build     # sobe broker, assinante e publicador
+#   docker compose wait subscriber   # espera o assinante terminar
+#   docker compose down              # derruba tudo
+#
+# Para nomear a execução: RUN_ID=piloto01 docker compose up -d --build
+
+# Parâmetros comuns a publicador e assinante
+x-carga: &carga
+  BROKER_HOST: broker
+  BROKER_PORT: "1883"
+  TOPIC: tcc/carga
+  QOS: "1"
+  RUN_ID: ${RUN_ID:-teste}
+  OUT_DIR: /data
+
+services:
+  broker:
+    image: eclipse-mosquitto:2
+    container_name: broker
+    volumes:
+      - ./broker/config/s1-sem-seguranca/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    networks: [mqttnet]
+
+  subscriber:
+    build: ./clients
+    container_name: subscriber
+    command: python subscriber.py
+    user: "1000:1000"   # seu usuário no host (confira com: id -u; id -g)
+    environment:
+      <<: *carga
+      CLIENT_ID: sub-1
+      LISTEN_TIME: "45"
+    volumes:
+      - ./data/raw:/data
+    depends_on: [broker]
+    networks: [mqttnet]
+
+  publisher:
+    build: ./clients
+    container_name: publisher
+    command: python publisher.py
+    user: "1000:1000"
+    environment:
+      <<: *carga
+      CLIENT_ID: pub-1
+      RATE: "10"           # msg/s  (valores provisórios, a calibrar no piloto)
+      DURATION: "30"       # s
+      PAYLOAD_SIZE: "128"  # bytes
+      START_DELAY: "5"     # s
+    volumes:
+      - ./data/raw:/data
+    depends_on: [broker, subscriber]
+    networks: [mqttnet]
+
+networks:
+  mqttnet:
