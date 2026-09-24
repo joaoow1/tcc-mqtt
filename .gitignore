@@ -2,5 +2,8 @@
 __pycache__/
 *.pyc
 data/
-# chaves privadas dos certificados (cenários com TLS) nunca vão para o Git
+
+# Chaves privadas dos certificados TLS: nunca versionar
 certs/*.key
+certs/*.srl
+broker/config/passwd

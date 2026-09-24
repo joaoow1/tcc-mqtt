@@ -1,40 +1,50 @@
-# Esqueleto do ambiente experimental - cenário (i): sem segurança
+# Ambiente experimental - seleciona o cenário por variáveis de ambiente.
 #
-# Uso:
-#   docker compose up -d --build     # sobe broker, assinante e publicador
-#   docker compose wait subscriber   # espera o assinante terminar
-#   docker compose down              # derruba tudo
+# Variáveis (com valores padrão do cenário i):
+#   CONF_DIR : pasta da config do broker em broker/config/
+#   PORT     : 1883 (sem TLS) ou 8883 (com TLS)
+#   USE_TLS  : "0" ou "1"      -> clientes usam CA e conectam por TLS
+#   USE_AUTH : "0" ou "1"      -> clientes enviam usuário e senha
 #
-# Para nomear a execução: RUN_ID=piloto01 docker compose up -d --build
+# Não rode este arquivo direto; use scripts/run_scenario.sh, que define
+# essas variáveis para cada cenário. Exemplo de uso manual:
+#   CONF_DIR=s4-auth-tls PORT=8883 USE_TLS=1 USE_AUTH=1 RUN_ID=x docker compose up ...
 
-# Parâmetros comuns a publicador e assinante
 x-carga: &carga
   BROKER_HOST: broker
-  BROKER_PORT: "1883"
+  BROKER_PORT: ${PORT:-1883}
   TOPIC: tcc/carga
   QOS: "1"
   RUN_ID: ${RUN_ID:-teste}
   OUT_DIR: /data
+  USE_TLS: ${USE_TLS:-0}
+  USE_AUTH: ${USE_AUTH:-0}
+  CA_CERT: /certs/ca.crt
+  MQTT_USER: tcc_user
+  MQTT_PASS: senha_tcc_2026
 
 services:
   broker:
-    image: eclipse-mosquitto@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408   # Mosquitto 2.1.2, fixado por digest
+    image: eclipse-mosquitto@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408
     container_name: broker
     volumes:
-      - ./broker/config/s1-sem-seguranca/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./broker/config/${CONF_DIR:-s1-sem-seguranca}/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./broker/config/passwd:/mosquitto/config/passwd:ro
+      - ./certs:/mosquitto/certs:ro
     networks: [mqttnet]
 
   subscriber:
     build: ./clients
     container_name: subscriber
     command: python subscriber.py
-    user: "1000:1000"   # seu usuário no host (confira com: id -u; id -g)
+    user: "1000:1000"
     environment:
       <<: *carga
       CLIENT_ID: sub-1
       LISTEN_TIME: "45"
     volumes:
       - ./data/raw:/data
+      - ./certs:/certs:ro
     depends_on: [broker]
     networks: [mqttnet]
 
@@ -46,12 +56,13 @@ services:
     environment:
       <<: *carga
       CLIENT_ID: pub-1
-      RATE: "10"           # msg/s  (valores provisórios, a calibrar no piloto)
-      DURATION: "30"       # s
-      PAYLOAD_SIZE: "128"  # bytes
-      START_DELAY: "5"     # s
+      RATE: "10"
+      DURATION: "30"
+      PAYLOAD_SIZE: "128"
+      START_DELAY: "5"
     volumes:
       - ./data/raw:/data
+      - ./certs:/certs:ro
     depends_on: [broker, subscriber]
     networks: [mqttnet]
 

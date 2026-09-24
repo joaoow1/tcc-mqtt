@@ -31,6 +31,13 @@ CLIENT_ID = os.getenv("CLIENT_ID", "pub-1")
 RUN_ID = os.getenv("RUN_ID", "teste")
 OUT_DIR = os.getenv("OUT_DIR", "/data")
 
+# Segurança (definidas pelo docker-compose conforme o cenário)
+USE_TLS = os.getenv("USE_TLS", "0") == "1"
+USE_AUTH = os.getenv("USE_AUTH", "0") == "1"
+CA_CERT = os.getenv("CA_CERT", "/certs/ca.crt")
+MQTT_USER = os.getenv("MQTT_USER", "")
+MQTT_PASS = os.getenv("MQTT_PASS", "")
+
 connected = threading.Event()
 
 
@@ -67,6 +74,11 @@ def main():
 
     # paho-mqtt 2.x exige informar a versão da API de callbacks
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=CLIENT_ID)
+    if USE_AUTH:
+        client.username_pw_set(MQTT_USER, MQTT_PASS)
+    if USE_TLS:
+        # confia na CA do experimento; autenticação apenas do servidor
+        client.tls_set(ca_certs=CA_CERT)
     client.on_connect = on_connect
 
     if not connect_with_retry(client):
