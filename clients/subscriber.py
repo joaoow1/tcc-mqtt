@@ -31,15 +31,27 @@ MQTT_USER = os.getenv("MQTT_USER", "")
 MQTT_PASS = os.getenv("MQTT_PASS", "")
 
 received = []  # tuplas (seq, t_pub_ns, t_recv_ns)
+n_connects = 0  # CONNACKs de sucesso (>1 indica reconexão durante a execução)
+
+
+def tls_info(client):
+    """Versão e suíte TLS negociadas, ou '' se a conexão não usa TLS."""
+    sock = client.socket()
+    if sock is not None and hasattr(sock, "version"):
+        cipher = sock.cipher()
+        return f" | TLS {sock.version()} {cipher[0] if cipher else ''}"
+    return ""
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
+    global n_connects
     if reason_code.is_failure:
         print(f"[sub] conexão recusada: {reason_code}", flush=True)
         return
+    n_connects += 1
     # assinar dentro do on_connect garante nova assinatura se houver reconexão
     client.subscribe(TOPIC, qos=QOS)
-    print(f"[sub] conectado e assinando '{TOPIC}'", flush=True)
+    print(f"[sub] conectado e assinando '{TOPIC}'{tls_info(client)}", flush=True)
 
 
 def on_message(client, userdata, msg):
@@ -52,12 +64,17 @@ def on_message(client, userdata, msg):
 
 
 def connect_with_retry(client, attempts=30):
+    # ssl.SSLError é subclasse de OSError: erro de certificado também cai aqui,
+    # por isso o último erro é impresso em vez de descartado.
+    last_err = None
     for _ in range(attempts):
         try:
             client.connect(BROKER_HOST, BROKER_PORT, keepalive=60)
             return True
-        except OSError:
+        except OSError as e:
+            last_err = e
             time.sleep(1)
+    print(f"[sub] último erro de conexão: {last_err!r}", flush=True)
     return False
 
 
@@ -90,6 +107,17 @@ def main():
         for seq, t_pub, t_recv in received:
             writer.writerow([seq, t_pub, t_recv, (t_recv - t_pub) / 1e6])
     print(f"[sub] {len(received)} mensagens recebidas -> {out_path}", flush=True)
+
+    # Falha explícita: sem isso, uma recusa de autenticação (o paho continua
+    # tentando em segundo plano) terminaria com código 0 e CSV vazio.
+    if n_connects == 0:
+        print("[sub] ERRO: nenhuma conexão aceita pelo broker", flush=True)
+        sys.exit(2)
+    if not received:
+        print("[sub] ERRO: nenhuma mensagem recebida", flush=True)
+        sys.exit(3)
+    if n_connects > 1:
+        print(f"[sub] AVISO: {n_connects - 1} reconexão(ões) durante a execução", flush=True)
 
 
 if __name__ == "__main__":

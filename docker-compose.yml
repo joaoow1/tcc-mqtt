@@ -27,6 +27,11 @@ services:
   broker:
     image: eclipse-mosquitto@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408
     container_name: broker
+    # Roda o broker com o UID/GID do usuário do host (joao = 1000), e não como
+    # root com queda de privilégios para o usuário mosquitto (UID 1883). Assim o
+    # broker lê server.key e passwd com modo 600 e dono joao, sem tornar a chave
+    # pública e sem sudo para o Git. As portas 1883/8883 não exigem root.
+    user: "1000:1000"
     volumes:
       - ./broker/config/${CONF_DIR:-s1-sem-seguranca}/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./broker/config/passwd:/mosquitto/config/passwd:ro

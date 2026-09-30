@@ -45,7 +45,12 @@ def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code.is_failure:
         print(f"[pub] conexão recusada: {reason_code}", flush=True)
     else:
-        print("[pub] conectado ao broker", flush=True)
+        sock = client.socket()
+        tls = ""
+        if sock is not None and hasattr(sock, "version"):
+            cipher = sock.cipher()
+            tls = f" | TLS {sock.version()} {cipher[0] if cipher else ''}"
+        print(f"[pub] conectado ao broker{tls}", flush=True)
         connected.set()
 
 
@@ -60,12 +65,15 @@ def build_payload(seq):
 
 def connect_with_retry(client, attempts=30):
     """O contêiner do cliente pode subir antes do broker; tenta por até ~30 s."""
+    last_err = None  # ssl.SSLError é subclasse de OSError: imprimir, não descartar
     for _ in range(attempts):
         try:
             client.connect(BROKER_HOST, BROKER_PORT, keepalive=60)
             return True
-        except OSError:
+        except OSError as e:
+            last_err = e
             time.sleep(1)
+    print(f"[pub] último erro de conexão: {last_err!r}", flush=True)
     return False
 
 
