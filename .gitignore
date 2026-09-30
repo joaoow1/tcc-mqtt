@@ -7,3 +7,4 @@ data/
 certs/*.key
 certs/*.srl
 broker/config/passwd
+Claude outputs/
