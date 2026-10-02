@@ -5,17 +5,29 @@ Publica mensagens a uma taxa fixa. Cada mensagem leva no payload:
   - t_pub_ns: instante de envio em nanossegundos (permite calcular latência)
   - pad: preenchimento para atingir o tamanho de payload configurado
 
-Cada envio também é registrado em <RUN_ID>_pub.csv, usado depois para
-calcular a taxa de envio e a perda (enviadas x recebidas).
+Cada envio é registrado em <RUN_ID>_pub.csv, usado depois para calcular a
+taxa de envio e a perda (enviadas x recebidas). Colunas:
+  - seq, t_pub_ns: como no payload
+  - rc: retorno do publish() (0 = entrou na fila do cliente Paho; NÃO indica
+        que a mensagem foi enviada nem confirmada)
+  - mid: identificador MQTT da mensagem (16 bits, reutilizado após 65535)
+  - t_ack_ns: instante da confirmação. QoS 1: chegada do PUBACK do broker.
+        QoS 0: instante em que o pacote foi escrito no socket (não há PUBACK).
+        Vazio se a confirmação não chegou até o fim da execução.
+
+Os registros ficam em memória e o CSV é gravado só no final, como no
+assinante, para que a escrita em disco não interfira nas medições.
 
 Todos os parâmetros vêm de variáveis de ambiente (definidas no docker-compose.yml).
 """
 import csv
 import json
+import math
 import os
 import sys
 import threading
 import time
+from collections import defaultdict, deque
 
 import paho.mqtt.client as mqtt
 
@@ -30,6 +42,7 @@ START_DELAY = float(os.getenv("START_DELAY", "5"))     # espera o assinante esta
 CLIENT_ID = os.getenv("CLIENT_ID", "pub-1")
 RUN_ID = os.getenv("RUN_ID", "teste")
 OUT_DIR = os.getenv("OUT_DIR", "/data")
+ACK_TIMEOUT = float(os.getenv("ACK_TIMEOUT", "10"))    # espera máx. por PUBACKs pendentes no fim
 
 # Segurança (definidas pelo docker-compose conforme o cenário)
 USE_TLS = os.getenv("USE_TLS", "0") == "1"
@@ -39,6 +52,50 @@ MQTT_USER = os.getenv("MQTT_USER", "")
 MQTT_PASS = os.getenv("MQTT_PASS", "")
 
 connected = threading.Event()
+
+# (mid, t_ack_ns) na ordem de chegada; preenchida pela thread de rede do Paho.
+acks = []
+
+
+def on_publish(client, userdata, mid, reason_code, properties):
+    """QoS 1: PUBACK recebido. QoS 0: pacote escrito no socket.
+
+    Só registra o instante; a associação mid -> seq é feita no fim (match_acks).
+    Não usar lock aqui: o Paho 2.1 chama on_publish segurando um mutex interno
+    (_out_message_mutex) que o publish() da thread principal também usa, então
+    um lock compartilhado entre os dois causaria deadlock. list.append é atômico.
+    """
+    acks.append((mid, time.time_ns()))
+
+
+def match_acks(sent, acks):
+    """Associa cada confirmação ao envio correspondente.
+
+    sent: lista de (seq, t_pub_ns, rc, mid) na ordem de envio.
+    O mid tem 16 bits e é reutilizado após 65535 envios. Para cada mid, a
+    confirmação do k-ésimo envio com esse mid é a primeira confirmação desse
+    mid que chegou depois do envio e antes do próximo envio com o mesmo mid.
+    Confirmação fora dessa janela fica sem par (conservador: conta como não
+    confirmada).
+    """
+    ack_by_mid = defaultdict(deque)
+    for mid, t in acks:
+        ack_by_mid[mid].append(t)
+    sent_by_mid = defaultdict(list)
+    for i, row in enumerate(sent):
+        sent_by_mid[row[3]].append(i)
+
+    t_ack = [None] * len(sent)
+    for mid, idxs in sent_by_mid.items():
+        q = ack_by_mid.get(mid, deque())
+        for j, i in enumerate(idxs):
+            t_pub = sent[i][1]
+            t_next = sent[idxs[j + 1]][1] if j + 1 < len(idxs) else math.inf
+            while q and q[0] < t_pub:
+                q.popleft()
+            if q and q[0] < t_next:
+                t_ack[i] = q.popleft()
+    return t_ack
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -88,6 +145,7 @@ def main():
         # confia na CA do experimento; autenticação apenas do servidor
         client.tls_set(ca_certs=CA_CERT)
     client.on_connect = on_connect
+    client.on_publish = on_publish
 
     if not connect_with_retry(client):
         print("[pub] broker inacessível", flush=True)
@@ -104,23 +162,37 @@ def main():
     total = int(RATE * DURATION)
     print(f"[pub] publicando {total} mensagens a {RATE} msg/s (QoS {QOS}, ~{PAYLOAD_SIZE} B)", flush=True)
 
-    with open(out_path, "w", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["seq", "t_pub_ns", "rc"])
-        next_t = time.perf_counter()
-        for seq in range(total):
-            payload, t_pub_ns = build_payload(seq)
-            info = client.publish(TOPIC, payload, qos=QOS)
-            writer.writerow([seq, t_pub_ns, info.rc])
-            # controle de taxa: agenda o próximo envio em relação ao anterior
-            next_t += interval
-            wait = next_t - time.perf_counter()
-            if wait > 0:
-                time.sleep(wait)
+    sent = []  # (seq, t_pub_ns, rc, mid), em memória durante a medição
+    next_t = time.perf_counter()
+    for seq in range(total):
+        payload, t_pub_ns = build_payload(seq)
+        info = client.publish(TOPIC, payload, qos=QOS)
+        sent.append((seq, t_pub_ns, info.rc, info.mid))
+        # controle de taxa: agenda o próximo envio em relação ao anterior
+        next_t += interval
+        wait = next_t - time.perf_counter()
+        if wait > 0:
+            time.sleep(wait)
 
-    time.sleep(2)  # tempo para confirmar mensagens QoS 1 ainda pendentes
+    # espera as confirmações pendentes (substitui o sleep fixo de 2 s)
+    deadline = time.monotonic() + ACK_TIMEOUT
+    while len(acks) < total and time.monotonic() < deadline:
+        time.sleep(0.05)
     client.disconnect()
     client.loop_stop()
+
+    t_ack = match_acks(sent, list(acks))
+    confirmed = sum(t is not None for t in t_ack)
+    with open(out_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["seq", "t_pub_ns", "rc", "mid", "t_ack_ns"])
+        for (seq, t_pub_ns, rc, mid), t in zip(sent, t_ack):
+            writer.writerow([seq, t_pub_ns, rc, mid, "" if t is None else t])
+
+    kind = "PUBACK" if QOS > 0 else "escritas no socket"
+    print(f"[pub] confirmadas ({kind}): {confirmed}/{total}", flush=True)
+    if confirmed < total:
+        print(f"[pub] AVISO: {total - confirmed} mensagens sem confirmação", flush=True)
     print(f"[pub] concluído -> {out_path}", flush=True)
 
 

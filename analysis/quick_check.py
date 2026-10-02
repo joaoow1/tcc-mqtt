@@ -13,7 +13,7 @@ import sys
 import pandas as pd
 
 prefix = sys.argv[1] if len(sys.argv) > 1 else "data/raw/teste"
-pub = pd.read_csv(f"{prefix}_pub.csv")
+pub = pd.read_csv(f"{prefix}_pub.csv", dtype={"t_ack_ns": "Int64"})  # ns não cabe em float
 sub = pd.read_csv(f"{prefix}_sub.csv")
 
 sent = len(pub)
@@ -26,11 +26,17 @@ pub_span_s = (t1 - t0) / 1e9
 sub_span_s = (sub["t_recv_ns"].max() - sub["t_recv_ns"].min()) / 1e9
 lat = sub["latency_ms"]
 
-print(f"Mensagens enviadas:   {sent}")
+print(f"Mensagens enviadas:   {sent} (chamadas a publish)")
+if "t_ack_ns" in pub.columns:  # CSVs a partir de 01/10/2026
+    acked = pub["t_ack_ns"].dropna()
+    print(f"Confirmadas:          {len(acked)} (QoS 1: PUBACK; QoS 0: escritas no socket)")
 print(f"Mensagens recebidas:  {unique_recv} (duplicadas: {duplicates})")
 print(f"Perda:                {loss_pct:.2f} %")
 if pub_span_s:
-    print(f"Taxa de envio:        {sent / pub_span_s:.2f} msg/s")
+    print(f"Taxa de publicação:   {sent / pub_span_s:.2f} msg/s (chamadas a publish)")
+if "t_ack_ns" in pub.columns and len(acked) > 1:
+    ack_span_s = (acked.max() - acked.min()) / 1e9
+    print(f"Taxa de envio:        {len(acked) / ack_span_s:.2f} msg/s (confirmadas)")
 if sub_span_s:
     print(f"Taxa de entrega:      {unique_recv / sub_span_s:.2f} msg/s")
 print(f"Latência (ms): média {lat.mean():.3f} | mediana {lat.median():.3f} | "
