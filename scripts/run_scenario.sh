@@ -56,14 +56,16 @@ case "$SCENARIO" in
   *) echo "Cenário inválido: $SCENARIO (use s1, s2, s3 ou s4)" >&2; exit 1 ;;
 esac
 case "$CONDITION" in
-  C0) ;;
-  C1|C2) echo "Condição $CONDITION ainda não implementada (falta o gerador de flood)." >&2; exit 1 ;;
+  C0) FLOOD=0 ;;
+  C1) FLOOD=1 FLOOD_MODE=connect ;;
+  C2) FLOOD=1 FLOOD_MODE=publish ;;
   *) echo "Condição inválida: $CONDITION (use C0, C1 ou C2)" >&2; exit 1 ;;
 esac
 
 # Durações das fases e parâmetros da carga (podem vir do ambiente)
 : "${F0_S:=10}" "${F1_S:=10}" "${F2_S:=30}" "${F3_S:=60}" "${F4_S:=60}" "${DRAIN_S:=5}"
 : "${RATE:=10}" "${QOS:=1}" "${PAYLOAD_SIZE:=128}" "${START_DELAY:=3}" "${ACK_TIMEOUT:=10}"
+: "${FLOOD_RATE:=100}" "${FLOOD_MAX_LIVE:=200}" "${FLOOD_MAX_INFLIGHT:=400}" "${FLOOD_TIMEOUT:=5}" "${FLOOD_PAYLOAD_SIZE:=128}"
 for v in F0_S F1_S F2_S F3_S F4_S DRAIN_S; do
   if ! [[ "${!v}" =~ ^[0-9]+$ ]]; then
     echo "$v deve ser um número inteiro de segundos (recebido: '${!v}')." >&2; exit 1
@@ -74,6 +76,7 @@ if [ "$F1_S" -le "$START_DELAY" ] 2>/dev/null; then
        "a publicação começaria depois do fim do warm-up." >&2
 fi
 export RUN_ID PORT RATE QOS PAYLOAD_SIZE START_DELAY ACK_TIMEOUT
+export FLOOD_MODE FLOOD_RATE FLOOD_MAX_LIVE FLOOD_MAX_INFLIGHT FLOOD_TIMEOUT FLOOD_PAYLOAD_SIZE
 
 cd "$(dirname "$0")/.."
 PY="$PWD/.venv/bin/python"
@@ -119,7 +122,7 @@ stop_collectors() {
 finish_meta() {
   if [ "$META_DONE" = "0" ] && [ -f "$META" ]; then
     "$PY" monitor/run_meta.py end --out "$META" --phases "$PHASES" \
-      --containers broker,subscriber,publisher --status "$1" || true
+      --containers broker,subscriber,publisher,attacker --status "$1" || true
   fi
   META_DONE=1
 }
@@ -138,7 +141,7 @@ cleanup() {
     finish_meta "interrompido (código $rc)"
     move_to_failures
   fi
-  docker compose down --remove-orphans > /dev/null 2>&1 || true
+  docker compose --profile flood down --remove-orphans > /dev/null 2>&1 || true
   exit "$rc"
 }
 trap cleanup EXIT
@@ -178,7 +181,11 @@ echo "   carga: ${RATE} msg/s, QoS ${QOS}, ~${PAYLOAD_SIZE} B, início ${START_D
 
 # Imagens dos clientes construídas antes da linha do tempo, para o build não
 # cair dentro de nenhuma fase.
-docker compose build -q subscriber publisher
+if [ "$FLOOD" = "1" ]; then
+  docker compose --profile flood build -q subscriber publisher attacker
+else
+  docker compose build -q subscriber publisher
+fi
 
 STARTED=1
 CLIENT_BASE=$(awk '/^FROM/ {print $2; exit}' clients/Dockerfile)
@@ -188,6 +195,7 @@ CLIENT_BASE=$(awk '/^FROM/ {print $2; exit}' clients/Dockerfile)
   --param USE_TLS="$USE_TLS" --param USE_AUTH="$USE_AUTH" \
   --param RATE="$RATE" --param QOS="$QOS" --param PAYLOAD_SIZE="$PAYLOAD_SIZE" \
   --param START_DELAY="$START_DELAY" --param ACK_TIMEOUT="$ACK_TIMEOUT" \
+  $( [ "$FLOOD" = "1" ] && echo --param FLOOD_MODE="$FLOOD_MODE" --param FLOOD_RATE="$FLOOD_RATE" --param FLOOD_MAX_LIVE="$FLOOD_MAX_LIVE" ) \
   --param F0_S="$F0_S" --param F1_S="$F1_S" --param F2_S="$F2_S" \
   --param F3_S="$F3_S" --param F4_S="$F4_S" --param DRAIN_S="$DRAIN_S" \
   --param CLIENT_BASE_IMAGE="$CLIENT_BASE"
@@ -227,9 +235,16 @@ T_F4=$((T_F3 + F3_S * 1000000000))
 T_END=$((T_F4 + F4_S * 1000000000))
 export PUB_STOP_AT_NS="$T_END"
 export SUB_STOP_AT_NS=$((T_END + DRAIN_S * 1000000000))
+export F3_START_NS="$T_F3"
+export F3_STOP_NS="$T_F4"
 mark F1 "$T_F1"; mark F2 "$T_F2"; mark F3 "$T_F3"; mark F4 "$T_F4"; mark END "$T_END"
 
-docker compose up -d --no-build --no-deps subscriber publisher
+if [ "$FLOOD" = "1" ]; then
+  # o atacante sobe junto com os clientes (início de F1) e fica ocioso até F3
+  docker compose --profile flood up -d --no-build --no-deps subscriber publisher attacker
+else
+  docker compose up -d --no-build --no-deps subscriber publisher
+fi
 TOTAL_S=$((F1_S + F2_S + F3_S + F4_S + DRAIN_S))
 echo "[fases] F1 warm-up ${F1_S} s -> F2 linha de base ${F2_S} s -> F3 ${F3_S} s -> F4 ${F4_S} s (~${TOTAL_S} s no total)"
 
@@ -237,14 +252,21 @@ echo "[fases] F1 warm-up ${F1_S} s -> F2 linha de base ${F2_S} s -> F3 ${F3_S} s
 # terminado (ao contrário de `docker compose wait`).
 SUB_RC=$(docker wait subscriber 2>/dev/null || echo 99)
 PUB_RC=$(docker wait publisher 2>/dev/null || echo 99)
+ATK_RC=0
+if [ "$FLOOD" = "1" ]; then
+  ATK_RC=$(docker wait attacker 2>/dev/null || echo 99)
+fi
 
 stop_collectors
 
 if [ "$SUB_RC" != "0" ] || [ "$PUB_RC" != "0" ]; then
-  fail "assinante saiu com código ${SUB_RC}; publicador com código ${PUB_RC}."
+  fail "assinante saiu com código ${SUB_RC}; publicador com código ${PUB_RC}; atacante ${ATK_RC}."
+fi
+if [ "$FLOOD" = "1" ] && [ "$ATK_RC" != "0" ]; then
+  echo "AVISO: atacante saiu com código ${ATK_RC} (execução mantida; conferir _atk.csv)." >&2
 fi
 
 finish_meta ok
-docker compose logs broker publisher subscriber
-docker compose down --remove-orphans > /dev/null 2>&1 || true
+docker compose logs broker publisher subscriber $( [ "$FLOOD" = "1" ] && echo attacker )
+docker compose --profile flood down --remove-orphans > /dev/null 2>&1 || true
 "$PY" analysis/quick_check.py "$PREFIX"

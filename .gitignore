@@ -8,3 +8,6 @@ certs/*.key
 certs/*.srl
 broker/config/passwd
 Claude outputs/
+
+# dados de execução
+data/raw/

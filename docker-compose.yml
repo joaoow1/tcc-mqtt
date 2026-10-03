@@ -65,6 +65,34 @@ services:
     depends_on: [broker]
     networks: [mqttnet]
 
+  attacker:
+    build: ./attacker
+    container_name: attacker
+    command: python attacker.py
+    user: "1000:1000"
+    profiles: [flood]          # só sobe com --profile flood (C1 e C2)
+    environment:
+      BROKER_HOST: broker
+      BROKER_PORT: ${PORT:-1883}
+      RUN_ID: ${RUN_ID:-teste}
+      OUT_DIR: /data
+      USE_TLS: ${USE_TLS:-0}
+      CA_CERT: /certs/ca.crt
+      FLOOD_MODE: ${FLOOD_MODE:-connect}
+      FLOOD_RATE: ${FLOOD_RATE:-100}
+      FLOOD_MAX_LIVE: ${FLOOD_MAX_LIVE:-200}
+      FLOOD_MAX_INFLIGHT: ${FLOOD_MAX_INFLIGHT:-400}
+      FLOOD_TIMEOUT: ${FLOOD_TIMEOUT:-5}
+      FLOOD_TOPIC: tcc/flood
+      FLOOD_PAYLOAD_SIZE: ${FLOOD_PAYLOAD_SIZE:-128}
+      F3_START_NS: ${F3_START_NS:-}
+      F3_STOP_NS: ${F3_STOP_NS:-}
+    volumes:
+      - ./data/raw:/data
+      - ./certs:/certs:ro
+    depends_on: [broker]
+    networks: [mqttnet]
+
   publisher:
     build: ./clients
     container_name: publisher
