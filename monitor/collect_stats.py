@@ -15,8 +15,20 @@ Colunas do CSV:
                   100% = um núcleo lógico inteiro; o máximo é n_cpus x 100%
     cpu_total_ns  CPU acumulada consumida pelo contêiner desde que iniciou (ns)
     mem_bytes     memória em uso (uso total menos cache de arquivos inativo,
-                  mesmo cálculo do `docker stats` em cgroup v2)
+                  mesmo cálculo do `docker stats` em cgroup v2). Inclui o cache
+                  de arquivos ativo: a primeira execução depois de um boot sai
+                  ~8 MiB maior, porque o binário e as bibliotecas do broker são
+                  lidos do disco e cobrados do cgroup dele (verificado em
+                  03/10/2026). Mantida só para comparação com os CSVs antigos.
+    mem_anon_bytes   memória anônima (heap, filas, sessões, contexto TLS):
+                     a métrica de memória do broker usada na análise
+    mem_file_bytes   cache de arquivos cobrado do contêiner
+    mem_kernel_stack_bytes, mem_slab_bytes, mem_sock_bytes
+                     memória de kernel (pilhas, slab, buffers de socket);
+                     descritivas, relevantes sob flood de conexões
     n_cpus        núcleos lógicos visíveis
+
+Campos de memória ausentes na API (ex.: cgroup v1) ficam vazios.
 """
 import argparse
 import csv
@@ -27,8 +39,14 @@ import time
 import docker
 
 
+MEM_FIELDS = ["anon", "file", "kernel_stack", "slab", "sock"]
+HEADER = (["t_ns", "cpu_pct", "cpu_total_ns", "mem_bytes"]
+          + [f"mem_{k}_bytes" for k in MEM_FIELDS] + ["n_cpus"])
+
+
 def parse_sample(s):
-    """Converte uma amostra da API em (cpu_pct, cpu_total_ns, mem_bytes, n_cpus).
+    """Converte uma amostra da API em uma linha do CSV (lista na ordem de HEADER,
+    sem o t_ns).
 
     Retorna None quando ainda não há amostra anterior para calcular o delta
     (acontece na primeira leitura do fluxo).
@@ -53,7 +71,8 @@ def parse_sample(s):
     cache = stats.get("inactive_file", stats.get("total_inactive_file", 0))
     mem_bytes = max(0, usage - cache)
 
-    return cpu_pct, total, mem_bytes, n_cpus
+    extra = [stats.get(k, "") for k in MEM_FIELDS]
+    return [f"{cpu_pct:.3f}", total, mem_bytes] + extra + [n_cpus]
 
 
 def get_container(client, name, timeout=30):
@@ -92,7 +111,7 @@ def main():
     n = 0
     with open(args.out, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["t_ns", "cpu_pct", "cpu_total_ns", "mem_bytes", "n_cpus"])
+        writer.writerow(HEADER)
         print(f"[stats] coletando '{args.container}' -> {args.out}", flush=True)
         try:
             for sample in container.stats(stream=True, decode=True):
@@ -100,7 +119,7 @@ def main():
                 parsed = parse_sample(sample)
                 if parsed is None:
                     continue
-                writer.writerow([t_ns, f"{parsed[0]:.3f}", parsed[1], parsed[2], parsed[3]])
+                writer.writerow([t_ns] + parsed)
                 f.flush()  # grava a cada amostra: nada se perde se o processo for interrompido
                 n += 1
         except KeyboardInterrupt:

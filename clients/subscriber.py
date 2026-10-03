@@ -5,6 +5,10 @@ de recebimento. Ao final grava <RUN_ID>_sub.csv com a latência de cada mensagem
 
 Os registros ficam em memória durante a execução e são gravados só no fim,
 para que escrita em disco não interfira no tempo de recebimento.
+
+Duração: se STOP_AT_NS estiver definido (instante absoluto, relógio do host,
+calculado pelo run_scenario.sh), escuta até esse instante; senão, escuta
+LISTEN_TIME segundos (uso manual e execuções antigas).
 """
 import csv
 import json
@@ -19,6 +23,7 @@ BROKER_PORT = int(os.getenv("BROKER_PORT", "1883"))
 TOPIC = os.getenv("TOPIC", "tcc/carga")
 QOS = int(os.getenv("QOS", "1"))
 LISTEN_TIME = float(os.getenv("LISTEN_TIME", "45"))  # segundos escutando
+STOP_AT_NS = int(os.getenv("STOP_AT_NS") or 0)       # fim absoluto da escuta (0 = usar LISTEN_TIME)
 CLIENT_ID = os.getenv("CLIENT_ID", "sub-1")
 RUN_ID = os.getenv("RUN_ID", "teste")
 OUT_DIR = os.getenv("OUT_DIR", "/data")
@@ -95,7 +100,10 @@ def main():
         sys.exit(1)
     client.loop_start()
 
-    time.sleep(LISTEN_TIME)
+    if STOP_AT_NS:
+        time.sleep(max(0.0, (STOP_AT_NS - time.time_ns()) / 1e9))
+    else:
+        time.sleep(LISTEN_TIME)
 
     client.disconnect()
     client.loop_stop()

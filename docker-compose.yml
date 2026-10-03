@@ -6,6 +6,17 @@
 #   USE_TLS  : "0" ou "1"      -> clientes usam CA e conectam por TLS
 #   USE_AUTH : "0" ou "1"      -> clientes enviam usuário e senha
 #
+# Carga legítima (padrões entre parênteses; o run_scenario.sh repassa o que
+# estiver definido no ambiente):
+#   QOS (1), RATE (10 msg/s), PAYLOAD_SIZE (128 B), START_DELAY (3 s),
+#   ACK_TIMEOUT (10 s)
+#
+# Fim da carga: o run_scenario.sh calcula a linha do tempo da execução e
+# passa instantes absolutos (relógio do host, em ns):
+#   PUB_STOP_AT_NS : o publicador para de publicar (fim de F4)
+#   SUB_STOP_AT_NS : o assinante para de escutar (fim de F4 + DRAIN_S)
+# Sem eles, valem DURATION e LISTEN_TIME (uso manual).
+#
 # Não rode este arquivo direto; use scripts/run_scenario.sh, que define
 # essas variáveis para cada cenário. Exemplo de uso manual:
 #   CONF_DIR=s4-auth-tls PORT=8883 USE_TLS=1 USE_AUTH=1 RUN_ID=x docker compose up ...
@@ -14,7 +25,7 @@ x-carga: &carga
   BROKER_HOST: broker
   BROKER_PORT: ${PORT:-1883}
   TOPIC: tcc/carga
-  QOS: "1"
+  QOS: "${QOS:-1}"
   RUN_ID: ${RUN_ID:-teste}
   OUT_DIR: /data
   USE_TLS: ${USE_TLS:-0}
@@ -47,6 +58,7 @@ services:
       <<: *carga
       CLIENT_ID: sub-1
       LISTEN_TIME: "45"
+      STOP_AT_NS: "${SUB_STOP_AT_NS:-}"
     volumes:
       - ./data/raw:/data
       - ./certs:/certs:ro
@@ -61,10 +73,12 @@ services:
     environment:
       <<: *carga
       CLIENT_ID: pub-1
-      RATE: "10"
+      RATE: "${RATE:-10}"
       DURATION: "30"
-      PAYLOAD_SIZE: "128"
-      START_DELAY: "5"
+      PAYLOAD_SIZE: "${PAYLOAD_SIZE:-128}"
+      START_DELAY: "${START_DELAY:-3}"
+      ACK_TIMEOUT: "${ACK_TIMEOUT:-10}"
+      STOP_AT_NS: "${PUB_STOP_AT_NS:-}"
     volumes:
       - ./data/raw:/data
       - ./certs:/certs:ro

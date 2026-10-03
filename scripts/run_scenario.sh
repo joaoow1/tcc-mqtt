@@ -1,25 +1,52 @@
 #!/usr/bin/env bash
-# Executa uma rodada em um cenário de segurança específico.
+# Executa uma rodada em um cenário de segurança e numa condição de carga.
 #
 # Uso:
-#   scripts/run_scenario.sh <cenario> <RUN_ID>
-# onde <cenario> é um de: s1 s2 s3 s4
+#   scripts/run_scenario.sh <cenario> <RUN_ID> [condicao]
+#   <cenario>  : s1 s2 s3 s4
+#   [condicao] : C0 (padrão). C1 e C2 entram com o gerador de flood.
 #
 # Exemplos:
-#   scripts/run_scenario.sh s1 piloto_s1_01
-#   scripts/run_scenario.sh s4 piloto_s4_01
+#   scripts/run_scenario.sh s1 piloto_s1_04
+#   F0_S=3 F1_S=3 F2_S=5 F3_S=5 F4_S=5 scripts/run_scenario.sh s1 dev01    # teste curto
+#   RATE=50 scripts/run_scenario.sh s1 calib_r50_01                        # outra carga
+#
+# Linha do tempo (durações em segundos inteiros, por variável de ambiente;
+# padrões provisórios do plano de análise v1, seção 3):
+#   F0 (F0_S=10) ocioso: só o broker
+#   F1 (F1_S=10) warm-up: sobem assinante e publicador; descartada na análise
+#   F2 (F2_S=30) linha de base
+#   F3 (F3_S=60) ataque (em C0, só a carga legítima)
+#   F4 (F4_S=60) pós-ataque
+#   o assinante escuta mais DRAIN_S (5) segundos depois do fim de F4
+#
+# O script calcula a linha do tempo uma vez, no início de F1, e passa aos
+# clientes instantes absolutos no relógio do host (o mesmo time.time_ns() dos
+# contêineres). Os instantes de início das fases vão para
+# data/raw/<RUN_ID>_phases.csv.
+#
+# Arquivos por execução, em data/raw/:
+#   <RUN_ID>_pub.csv     envios e confirmações (publicador)
+#   <RUN_ID>_sub.csv     recebimentos e latência (assinante)
+#   <RUN_ID>_res.csv     CPU e memória do broker (API do Docker, ~1 Hz)
+#   <RUN_ID>_host.csv    CPU, frequência e temperatura do host (psutil, 1 Hz)
+#   <RUN_ID>_phases.csv  início de cada fase (ns)
+#   <RUN_ID>_meta.json   parâmetros, ambiente, versões, contêineres e situação
 #
 # Garantias:
 #   - começa derrubando qualquer resto de execução anterior;
-#   - ao sair por qualquer motivo (sucesso, falha, Ctrl+C), para o coletor e
+#   - ao sair por qualquer motivo (sucesso, falha, Ctrl+C), para os coletores e
 #     derruba os contêineres (trap EXIT);
-#   - se o publicador ou o assinante falhar, mostra os logs dos três
-#     contêineres, move os CSVs da execução para data/raw/falhas/ e sai com 1.
+#   - em falha ou interrupção, registra a situação no _meta.json, mostra os
+#     logs e move os arquivos da execução para data/raw/falhas/.
+#   - governor diferente de 'performance' ou notebook fora da tomada geram
+#     AVISO, mas não impedem a execução (quem recusa é o script de lote).
 
 set -euo pipefail
 
 SCENARIO="${1:-s1}"
 RUN_ID="${2:-teste}"
+CONDITION="${3:-C0}"
 
 case "$SCENARIO" in
   s1) export CONF_DIR=s1-sem-seguranca PORT=1883 USE_TLS=0 USE_AUTH=0 ;;
@@ -28,12 +55,34 @@ case "$SCENARIO" in
   s4) export CONF_DIR=s4-auth-tls      PORT=8883 USE_TLS=1 USE_AUTH=1 ;;
   *) echo "Cenário inválido: $SCENARIO (use s1, s2, s3 ou s4)" >&2; exit 1 ;;
 esac
-export RUN_ID PORT
+case "$CONDITION" in
+  C0) ;;
+  C1|C2) echo "Condição $CONDITION ainda não implementada (falta o gerador de flood)." >&2; exit 1 ;;
+  *) echo "Condição inválida: $CONDITION (use C0, C1 ou C2)" >&2; exit 1 ;;
+esac
+
+# Durações das fases e parâmetros da carga (podem vir do ambiente)
+: "${F0_S:=10}" "${F1_S:=10}" "${F2_S:=30}" "${F3_S:=60}" "${F4_S:=60}" "${DRAIN_S:=5}"
+: "${RATE:=10}" "${QOS:=1}" "${PAYLOAD_SIZE:=128}" "${START_DELAY:=3}" "${ACK_TIMEOUT:=10}"
+for v in F0_S F1_S F2_S F3_S F4_S DRAIN_S; do
+  if ! [[ "${!v}" =~ ^[0-9]+$ ]]; then
+    echo "$v deve ser um número inteiro de segundos (recebido: '${!v}')." >&2; exit 1
+  fi
+done
+if [ "$F1_S" -le "$START_DELAY" ] 2>/dev/null; then
+  echo "AVISO: F1_S (${F1_S} s) não é maior que START_DELAY (${START_DELAY} s):" \
+       "a publicação começaria depois do fim do warm-up." >&2
+fi
+export RUN_ID PORT RATE QOS PAYLOAD_SIZE START_DELAY ACK_TIMEOUT
 
 cd "$(dirname "$0")/.."
 PY="$PWD/.venv/bin/python"
+RAW="data/raw"
+PREFIX="${RAW}/${RUN_ID}"
+PHASES="${PREFIX}_phases.csv"
+META="${PREFIX}_meta.json"
 
-if ls "data/raw/${RUN_ID}_"*.csv > /dev/null 2>&1; then
+if compgen -G "${PREFIX}_*" > /dev/null; then
   echo "Já existem dados para RUN_ID=${RUN_ID}. Use outro nome." >&2
   exit 1
 fi
@@ -48,21 +97,47 @@ if [ "$USE_AUTH" = "1" ] && [ ! -r broker/config/passwd ]; then
   exit 1
 fi
 
-COLLECTOR_PID=""
-stop_collector() {
+# ------------------------------------------------------------ limpeza e falha
+STARTED=0        # 1 depois que esta execução criou arquivos
+META_DONE=0      # 1 depois que a etapa 'end' do meta foi gravada
+COLLECTOR_PIDS=()
+
+stop_collectors() {
   # SIGTERM em vez de SIGINT: processos em segundo plano de scripts bash
-  # ignoram SIGINT. Se em 10 s o coletor não sair, força o encerramento.
-  if [ -n "$COLLECTOR_PID" ] && kill -0 "$COLLECTOR_PID" 2>/dev/null; then
-    kill -TERM "$COLLECTOR_PID" 2>/dev/null || true
-    for _ in $(seq 20); do kill -0 "$COLLECTOR_PID" 2>/dev/null || break; sleep 0.5; done
-    kill -KILL "$COLLECTOR_PID" 2>/dev/null || true
-  fi
-  COLLECTOR_PID=""
+  # ignoram SIGINT. Se em 10 s um coletor não sair, força o encerramento.
+  local pid
+  for pid in "${COLLECTOR_PIDS[@]}"; do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  for pid in "${COLLECTOR_PIDS[@]}"; do
+    for _ in $(seq 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "$pid" 2>/dev/null || true
+  done
+  COLLECTOR_PIDS=()
 }
+
+finish_meta() {
+  if [ "$META_DONE" = "0" ] && [ -f "$META" ]; then
+    "$PY" monitor/run_meta.py end --out "$META" --phases "$PHASES" \
+      --containers broker,subscriber,publisher --status "$1" || true
+  fi
+  META_DONE=1
+}
+
+move_to_failures() {
+  mkdir -p "${RAW}/falhas"
+  mv -f "${PREFIX}_"* "${RAW}/falhas/" 2>/dev/null || true
+  echo "Arquivos desta execução movidos para ${RAW}/falhas/." >&2
+}
+
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
-  stop_collector
+  stop_collectors
+  if [ "$STARTED" = "1" ] && [ "$rc" != "0" ] && [ "$META_DONE" = "0" ]; then
+    finish_meta "interrompido (código $rc)"
+    move_to_failures
+  fi
   docker compose down --remove-orphans > /dev/null 2>&1 || true
   exit "$rc"
 }
@@ -73,35 +148,103 @@ fail() {
   echo
   echo "---------- logs (broker, publisher, subscriber) ----------"
   docker compose logs broker publisher subscriber || true
-  mkdir -p data/raw/falhas
-  mv -f "data/raw/${RUN_ID}_"*.csv data/raw/falhas/ 2>/dev/null || true
+  stop_collectors
+  finish_meta "falha: $1"
+  move_to_failures
   echo
   echo "FALHA: $1" >&2
-  echo "CSVs desta execução (se houver) movidos para data/raw/falhas/." >&2
   exit 1
 }
 
-# limpeza de restos de execuções anteriores
+now_ns() { date +%s%N; }
+mark() { echo "$1,$2" >> "$PHASES"; }
+
+# Espera um CSV ter pelo menos uma linha de dados (até $2 segundos)
+wait_first_sample() {
+  local f="$1" limit="$2" i
+  for i in $(seq $((limit * 5))); do
+    if [ -f "$f" ] && [ "$(wc -l < "$f")" -ge 2 ]; then return 0; fi
+    sleep 0.2
+  done
+  return 1
+}
+
+# ------------------------------------------------------------ preparação
 docker compose down --remove-orphans > /dev/null 2>&1 || true
 
-echo "== Cenário ${SCENARIO} (CONF=${CONF_DIR}, porta ${PORT}, TLS=${USE_TLS}, AUTH=${USE_AUTH}) =="
-docker compose up -d --build
+echo "== Cenário ${SCENARIO}, condição ${CONDITION} (CONF=${CONF_DIR}, porta ${PORT}, TLS=${USE_TLS}, AUTH=${USE_AUTH}) =="
+echo "   fases: F0 ${F0_S} s | F1 ${F1_S} s | F2 ${F2_S} s | F3 ${F3_S} s | F4 ${F4_S} s | dreno ${DRAIN_S} s"
+echo "   carga: ${RATE} msg/s, QoS ${QOS}, ~${PAYLOAD_SIZE} B, início ${START_DELAY} s após conectar"
 
-"$PY" monitor/collect_stats.py --container broker --out "data/raw/${RUN_ID}_res.csv" &
-COLLECTOR_PID=$!
+# Imagens dos clientes construídas antes da linha do tempo, para o build não
+# cair dentro de nenhuma fase.
+docker compose build -q subscriber publisher
 
-echo "Aguardando o assinante terminar (cerca de 45 s)..."
+STARTED=1
+CLIENT_BASE=$(awk '/^FROM/ {print $2; exit}' clients/Dockerfile)
+"$PY" monitor/run_meta.py start --out "$META" \
+  --run-id "$RUN_ID" --scenario "$SCENARIO" --condition "$CONDITION" \
+  --param CONF_DIR="$CONF_DIR" --param PORT="$PORT" \
+  --param USE_TLS="$USE_TLS" --param USE_AUTH="$USE_AUTH" \
+  --param RATE="$RATE" --param QOS="$QOS" --param PAYLOAD_SIZE="$PAYLOAD_SIZE" \
+  --param START_DELAY="$START_DELAY" --param ACK_TIMEOUT="$ACK_TIMEOUT" \
+  --param F0_S="$F0_S" --param F1_S="$F1_S" --param F2_S="$F2_S" \
+  --param F3_S="$F3_S" --param F4_S="$F4_S" --param DRAIN_S="$DRAIN_S" \
+  --param CLIENT_BASE_IMAGE="$CLIENT_BASE"
+
+echo "phase,t_ns" > "$PHASES"
+
+# ------------------------------------------------------------ F0: só o broker
+docker compose up -d --no-build broker
+
+"$PY" monitor/collect_stats.py --container broker --out "${PREFIX}_res.csv" &
+COLLECTOR_PIDS+=($!)
+"$PY" monitor/collect_host.py --out "${PREFIX}_host.csv" &
+COLLECTOR_PIDS+=($!)
+
+# Broker pronto: a linha "mosquitto version ... running" aparece no log.
+ready=0
+for _ in $(seq 75); do
+  # captura antes de testar: com pipefail, `logs | grep -q` pode falhar por SIGPIPE
+  blog=$(docker compose logs broker 2>/dev/null || true)
+  if [[ "$blog" == *version*running* ]]; then ready=1; break; fi
+  sleep 0.2
+done
+[ "$ready" = "1" ] || echo "AVISO: não encontrei 'running' no log do broker em 15 s; seguindo." >&2
+
+wait_first_sample "${PREFIX}_res.csv" 10 || fail "coletor do broker sem amostras em 10 s."
+wait_first_sample "${PREFIX}_host.csv" 10 || fail "coletor do host sem amostras em 10 s."
+
+T_F0=$(now_ns); mark F0 "$T_F0"
+echo "[fases] F0 ocioso (${F0_S} s)"
+sleep "$F0_S"
+
+# ------------------------------------------------------------ F1 a F4: linha do tempo
+T_F1=$(now_ns)
+T_F2=$((T_F1 + F1_S * 1000000000))
+T_F3=$((T_F2 + F2_S * 1000000000))
+T_F4=$((T_F3 + F3_S * 1000000000))
+T_END=$((T_F4 + F4_S * 1000000000))
+export PUB_STOP_AT_NS="$T_END"
+export SUB_STOP_AT_NS=$((T_END + DRAIN_S * 1000000000))
+mark F1 "$T_F1"; mark F2 "$T_F2"; mark F3 "$T_F3"; mark F4 "$T_F4"; mark END "$T_END"
+
+docker compose up -d --no-build --no-deps subscriber publisher
+TOTAL_S=$((F1_S + F2_S + F3_S + F4_S + DRAIN_S))
+echo "[fases] F1 warm-up ${F1_S} s -> F2 linha de base ${F2_S} s -> F3 ${F3_S} s -> F4 ${F4_S} s (~${TOTAL_S} s no total)"
+
 # `docker wait` devolve o código de saída mesmo se o contêiner já tiver
 # terminado (ao contrário de `docker compose wait`).
 SUB_RC=$(docker wait subscriber 2>/dev/null || echo 99)
 PUB_RC=$(docker wait publisher 2>/dev/null || echo 99)
 
-stop_collector
+stop_collectors
 
 if [ "$SUB_RC" != "0" ] || [ "$PUB_RC" != "0" ]; then
   fail "assinante saiu com código ${SUB_RC}; publicador com código ${PUB_RC}."
 fi
 
+finish_meta ok
 docker compose logs broker publisher subscriber
 docker compose down --remove-orphans > /dev/null 2>&1 || true
-"$PY" analysis/quick_check.py "data/raw/${RUN_ID}"
+"$PY" analysis/quick_check.py "$PREFIX"

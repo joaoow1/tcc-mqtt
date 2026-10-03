@@ -19,6 +19,10 @@ Os registros ficam em memória e o CSV é gravado só no final, como no
 assinante, para que a escrita em disco não interfira nas medições.
 
 Todos os parâmetros vêm de variáveis de ambiente (definidas no docker-compose.yml).
+
+Duração: se STOP_AT_NS estiver definido (instante absoluto, relógio do host,
+calculado pelo run_scenario.sh), publica até esse instante; senão, publica
+RATE x DURATION mensagens (uso manual e execuções antigas).
 """
 import csv
 import json
@@ -43,6 +47,7 @@ CLIENT_ID = os.getenv("CLIENT_ID", "pub-1")
 RUN_ID = os.getenv("RUN_ID", "teste")
 OUT_DIR = os.getenv("OUT_DIR", "/data")
 ACK_TIMEOUT = float(os.getenv("ACK_TIMEOUT", "10"))    # espera máx. por PUBACKs pendentes no fim
+STOP_AT_NS = int(os.getenv("STOP_AT_NS") or 0)         # fim absoluto da carga (0 = usar DURATION)
 
 # Segurança (definidas pelo docker-compose conforme o cenário)
 USE_TLS = os.getenv("USE_TLS", "0") == "1"
@@ -159,20 +164,33 @@ def main():
 
     out_path = os.path.join(OUT_DIR, f"{RUN_ID}_pub.csv")
     interval = 1.0 / RATE
-    total = int(RATE * DURATION)
-    print(f"[pub] publicando {total} mensagens a {RATE} msg/s (QoS {QOS}, ~{PAYLOAD_SIZE} B)", flush=True)
+    if STOP_AT_NS:
+        remaining = (STOP_AT_NS - time.time_ns()) / 1e9
+        print(f"[pub] publicando a {RATE} msg/s até o fim da execução (~{remaining:.0f} s; "
+              f"QoS {QOS}, ~{PAYLOAD_SIZE} B)", flush=True)
+    else:
+        limit = int(RATE * DURATION)
+        print(f"[pub] publicando {limit} mensagens a {RATE} msg/s (QoS {QOS}, ~{PAYLOAD_SIZE} B)", flush=True)
 
     sent = []  # (seq, t_pub_ns, rc, mid), em memória durante a medição
+    seq = 0
     next_t = time.perf_counter()
-    for seq in range(total):
+    while True:
+        if STOP_AT_NS:
+            if time.time_ns() >= STOP_AT_NS:
+                break
+        elif seq >= limit:
+            break
         payload, t_pub_ns = build_payload(seq)
         info = client.publish(TOPIC, payload, qos=QOS)
         sent.append((seq, t_pub_ns, info.rc, info.mid))
+        seq += 1
         # controle de taxa: agenda o próximo envio em relação ao anterior
         next_t += interval
         wait = next_t - time.perf_counter()
         if wait > 0:
             time.sleep(wait)
+    total = len(sent)
 
     # espera as confirmações pendentes (substitui o sleep fixo de 2 s)
     deadline = time.monotonic() + ACK_TIMEOUT

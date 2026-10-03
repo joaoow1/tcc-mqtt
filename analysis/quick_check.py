@@ -3,13 +3,17 @@
 Uso:
     python analysis/quick_check.py data/raw/teste
 
-Lê <prefixo>_pub.csv, <prefixo>_sub.csv e, se existir, <prefixo>_res.csv.
-Mostra envio, entrega, perda, latência, CPU e memória.
-Serve para validar o ambiente; não é a análise estatística final.
+Lê <prefixo>_pub.csv, <prefixo>_sub.csv e, se existirem, <prefixo>_res.csv,
+<prefixo>_host.csv e <prefixo>_phases.csv.
+Mostra envio, entrega, perda, latência, CPU e memória: primeiro o resumo da
+execução inteira e, quando há fases, uma tabela por fase.
+Serve para validar o ambiente; não é a análise estatística final
+(que será feita por analysis/summarize_runs.py).
 """
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 
 prefix = sys.argv[1] if len(sys.argv) > 1 else "data/raw/teste"
@@ -46,6 +50,9 @@ res_path = f"{prefix}_res.csv"
 if os.path.exists(res_path):
     res = pd.read_csv(res_path)
     res["mem_mib"] = res["mem_bytes"] / 2**20
+    has_anon = "mem_anon_bytes" in res.columns and res["mem_anon_bytes"].notna().any()
+    if has_anon:
+        res["anon_mib"] = res["mem_anon_bytes"] / 2**20
     load = res[(res["t_ns"] >= t0) & (res["t_ns"] <= t1)]
     idle = res[res["t_ns"] < t0]
     n_cpus = int(res["n_cpus"].iloc[0]) if len(res) else 0
@@ -53,10 +60,78 @@ if os.path.exists(res_path):
     print(f"\nRecursos do broker ({len(res)} amostras; 100% = 1 núcleo, máx {n_cpus * 100}%)")
     for label, part in (("ocioso (antes da carga)", idle), ("durante a carga", load)):
         if len(part):
+            anon = f" | anônima {part['anon_mib'].mean():6.2f} MiB" if has_anon else ""
             print(f"  {label:24s} CPU média {part['cpu_pct'].mean():6.2f} % | "
                   f"máx {part['cpu_pct'].max():6.2f} % | "
-                  f"memória média {part['mem_mib'].mean():6.2f} MiB | n={len(part)}")
+                  f"memória média {part['mem_mib'].mean():6.2f} MiB{anon} | n={len(part)}")
         else:
             print(f"  {label:24s} sem amostras")
+    if has_anon:
+        print("  (memória = convenção do docker stats, inclui cache de arquivos ativo;"
+              " anônima = métrica da análise)")
 else:
-    print("\n(sem arquivo de recursos: rode pelo scripts/run_once.sh)")
+    res = None
+    print("\n(sem arquivo de recursos: rode pelo scripts/run_scenario.sh)")
+
+
+# ------------------------------------------------------------ resumo por fase
+phases_path = f"{prefix}_phases.csv"
+if os.path.exists(phases_path):
+    ph = pd.read_csv(phases_path)
+    tb = dict(zip(ph["phase"], ph["t_ns"].astype("int64")))
+    order = ["F0", "F1", "F2", "F3", "F4", "END"]
+    names = {"F0": "F0 ocioso", "F1": "F1 warm-up*", "F2": "F2 base",
+             "F3": "F3 ataque", "F4": "F4 pós"}
+    host_path = f"{prefix}_host.csv"
+    host = pd.read_csv(host_path) if os.path.exists(host_path) else None
+
+    # Primeira chegada de cada seq (duplicatas de QoS 1 descartadas)
+    first = sub.sort_values("t_recv_ns").drop_duplicates("seq", keep="first")
+    lat_by_seq = first.set_index("seq")["latency_ms"]
+    ack = pub["t_ack_ns"].dropna().astype("int64") if "t_ack_ns" in pub.columns else None
+
+    def cpu_in(a, b):
+        """CPU média do broker em [a, b), em % de um núcleo, pela diferença de
+        cpu_total_ns interpolada linearmente nas fronteiras."""
+        if res is None or len(res) < 2 or a < res["t_ns"].min() or b > res["t_ns"].max():
+            return float("nan")
+        t = (res["t_ns"] - a).to_numpy(dtype=float)
+        c = res["cpu_total_ns"].to_numpy(dtype=float)
+        dc = np.interp(b - a, t, c) - np.interp(0.0, t, c)
+        return 100.0 * dc / (b - a)
+
+    print("\nPor fase (latência e perda pelo instante de envio; entrega pelo de chegada)")
+    print(f"  {'fase':12s} {'dur s':>6s} {'env':>6s} {'rec':>6s} {'perda%':>7s} "
+          f"{'L50 ms':>7s} {'L95 ms':>7s} {'envio/s':>8s} {'entr/s':>7s} "
+          f"{'CPU%':>6s} {'anon MiB':>8s} {'host%':>6s} {'MHz':>5s}")
+    for i in range(5):
+        k, k2 = order[i], order[i + 1]
+        if k not in tb or k2 not in tb:
+            continue
+        a, b = tb[k], tb[k2]
+        dur = (b - a) / 1e9
+        sent_ph = pub[(pub["t_pub_ns"] >= a) & (pub["t_pub_ns"] < b)]
+        n_sent = len(sent_ph)
+        lats = lat_by_seq.reindex(sent_ph["seq"]).dropna()
+        n_rec = len(lats)
+        loss = 100 * (n_sent - n_rec) / n_sent if n_sent else float("nan")
+        l50 = lats.median() if n_rec else float("nan")
+        l95 = lats.quantile(0.95) if n_rec else float("nan")
+        send_rate = ((ack >= a) & (ack < b)).sum() / dur if ack is not None else float("nan")
+        deliv = ((first["t_recv_ns"] >= a) & (first["t_recv_ns"] < b)).sum() / dur
+        cpu = cpu_in(a, b)
+        anon = float("nan")
+        if res is not None and "anon_mib" in res.columns:
+            part = res[(res["t_ns"] >= a) & (res["t_ns"] < b)]
+            anon = part["anon_mib"].mean() if len(part) else float("nan")
+        hcpu = hmhz = float("nan")
+        if host is not None:
+            hp = host[(host["t_ns"] >= a) & (host["t_ns"] < b)]
+            if len(hp):
+                hcpu = hp["cpu_pct"].mean()
+                fcols = [c for c in hp.columns if c.startswith("freq")]
+                hmhz = hp[fcols].mean().mean() if fcols else float("nan")
+        print(f"  {names[k]:12s} {dur:6.1f} {n_sent:6d} {n_rec:6d} {loss:7.2f} "
+              f"{l50:7.3f} {l95:7.3f} {send_rate:8.2f} {deliv:7.2f} "
+              f"{cpu:6.2f} {anon:8.2f} {hcpu:6.1f} {hmhz:5.0f}")
+    print("  * F1 é descartada na análise. host% = CPU da máquina inteira (0-100).")
