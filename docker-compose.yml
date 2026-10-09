@@ -17,6 +17,12 @@
 #   SUB_STOP_AT_NS : o assinante para de escutar (fim de F4 + DRAIN_S)
 # Sem eles, valem DURATION e LISTEN_TIME (uso manual).
 #
+# Fixação de CPUs (cpuset; decisão B2, em teste desde 07/10/2026):
+#   BROKER_CPUS, CLIENT_CPUS (publicador e assinante), ATTACKER_CPUS
+#   no formato do Docker ("0", "1,3", "0-3"). Padrão: todas as CPUs (sem
+#   fixação). O run_scenario.sh repassa e registra os valores no _meta.json.
+#   Topologia do i3-7020U: CPUs lógicas 0 e 2 = núcleo físico 0; 1 e 3 = núcleo 1.
+#
 # Não rode este arquivo direto; use scripts/run_scenario.sh, que define
 # essas variáveis para cada cenário. Exemplo de uso manual:
 #   CONF_DIR=s4-auth-tls PORT=8883 USE_TLS=1 USE_AUTH=1 RUN_ID=x docker compose up ...
@@ -47,6 +53,7 @@ services:
       - ./broker/config/${CONF_DIR:-s1-sem-seguranca}/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./broker/config/passwd:/mosquitto/config/passwd:ro
       - ./certs:/mosquitto/certs:ro
+    cpuset: "${BROKER_CPUS:-0-3}"
     networks: [mqttnet]
 
   subscriber:
@@ -63,6 +70,7 @@ services:
       - ./data/raw:/data
       - ./certs:/certs:ro
     depends_on: [broker]
+    cpuset: "${CLIENT_CPUS:-0-3}"
     networks: [mqttnet]
 
   attacker:
@@ -91,6 +99,7 @@ services:
       - ./data/raw:/data
       - ./certs:/certs:ro
     depends_on: [broker]
+    cpuset: "${ATTACKER_CPUS:-0-3}"
     networks: [mqttnet]
 
   publisher:
@@ -111,6 +120,7 @@ services:
       - ./data/raw:/data
       - ./certs:/certs:ro
     depends_on: [broker, subscriber]
+    cpuset: "${CLIENT_CPUS:-0-3}"
     networks: [mqttnet]
 
 networks:

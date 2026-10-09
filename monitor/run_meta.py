@@ -17,9 +17,17 @@ Exemplos:
       --phases data/raw/X_phases.csv --containers broker,subscriber,publisher \
       --status ok
 
-Com --strict, a etapa start sai com código 3 se o governor não for
-'performance' em todas as CPUs ou se o notebook não estiver na tomada.
-O run_scenario.sh não usa --strict (só avisa); o script de lote usará.
+Prova de energia (a partir de 07/10/2026): as duas etapas registram a
+frequência mínima e máxima de cada CPU, se o bloqueio de repouso do
+energia_fixa.sh está ativo (processo que mantém /dev/cpu_dma_latency aberto)
+e os contadores do cpuidle de cada estado. A etapa end calcula quantas vezes
+e por quanto tempo algum estado profundo (despertar > --lat-us) foi usado
+durante a execução: com energia fixa, o esperado é zero.
+
+Com --strict, a etapa start sai com código 3 se houver qualquer aviso:
+governor diferente de 'performance', notebook fora da tomada ou, com
+--energia fixa (padrão), frequência mínima diferente da máxima ou bloqueio de
+repouso inativo. O run_scenario.sh usa --strict quando STRICT=1 (os lotes).
 """
 import argparse
 import csv
@@ -102,6 +110,67 @@ def power_state():
     return {"ac_online": ac_online, "supplies": supplies}
 
 
+def energy_state():
+    """Frequências, bloqueio de repouso e contadores do cpuidle por CPU."""
+    cpus = sorted(glob.glob("/sys/devices/system/cpu/cpu[0-9]*"),
+                  key=lambda p: int(p.rsplit("cpu", 1)[1]))
+    idle = {}
+    for c in cpus:
+        states = []
+        for st in sorted(glob.glob(c + "/cpuidle/state*")):
+            states.append({
+                "name": read_file(st + "/name"),
+                "latency_us": parse_value(read_file(st + "/latency") or ""),
+                "usage": parse_value(read_file(st + "/usage") or ""),
+                "time_us": parse_value(read_file(st + "/time") or ""),
+                "disable": parse_value(read_file(st + "/disable") or ""),
+            })
+        idle[os.path.basename(c)] = states
+    # o energia_fixa.sh mantém o pedido de QoS com "python3 - /dev/cpu_dma_latency <us>"
+    holder = run(["pgrep", "-f", "^python3? - /dev/cpu_dma_latency"])
+    return {
+        "min_khz": [parse_value(read_file(c + "/cpufreq/scaling_min_freq") or "") for c in cpus],
+        "cpuinfo_max_khz": [parse_value(read_file(c + "/cpufreq/cpuinfo_max_freq") or "") for c in cpus],
+        "qos_holder_active": bool(holder),
+        "cpuidle": idle,
+    }
+
+
+def deep_idle_delta(start, end, lat_us):
+    """Usos e tempo (us) em estados com despertar > lat_us entre dois retratos."""
+    n = t = 0
+    for cpu, states in (end or {}).get("cpuidle", {}).items():
+        before = {s["name"]: s for s in (start or {}).get("cpuidle", {}).get(cpu, [])}
+        for s in states:
+            lat = s.get("latency_us")
+            if not isinstance(lat, int) or lat <= lat_us:
+                continue
+            b = before.get(s["name"])
+            if b is None:
+                continue
+            if isinstance(s.get("usage"), int) and isinstance(b.get("usage"), int):
+                n += s["usage"] - b["usage"]
+            if isinstance(s.get("time_us"), int) and isinstance(b.get("time_us"), int):
+                t += s["time_us"] - b["time_us"]
+    return {"deep_usage": n, "deep_time_us": t}
+
+
+def energy_avisos(energy, mode):
+    if mode != "fixa":
+        return []
+    avisos = []
+    mins = set(energy["min_khz"])
+    maxs = set(energy["cpuinfo_max_khz"])
+    if not all(isinstance(x, int) for x in mins | maxs):
+        avisos.append("frequências da CPU não lidas (cpufreq ausente?)")
+    elif len(mins) != 1 or mins != maxs:
+        avisos.append(f"frequência mínima {sorted(mins)} diferente da máxima {sorted(maxs)} "
+                      "(rode: sudo ./scripts/energia_fixa.sh)")
+    if not energy["qos_holder_active"]:
+        avisos.append("bloqueio de repouso profundo inativo (rode: sudo ./scripts/energia_fixa.sh)")
+    return avisos
+
+
 def busy_processes(window_s=1.0, threshold=1.0):
     """Processos do host acima de `threshold` % de CPU numa janela curta."""
     procs = []
@@ -180,6 +249,7 @@ def container_info(client, names):
                 "status": attrs.get("State", {}).get("Status"),
                 "started_at": attrs.get("State", {}).get("StartedAt"),
                 "finished_at": attrs.get("State", {}).get("FinishedAt"),
+                "cpuset_cpus": attrs.get("HostConfig", {}).get("CpusetCpus"),
             }
         except Exception as e:
             out[name] = {"erro": f"{type(e).__name__}: {e}"}
@@ -212,7 +282,7 @@ def cmd_start(args):
     cpufreq = cpufreq_state()
     power = power_state()
     meta = {
-        "schema": 1,
+        "schema": 2,
         "run_id": args.run_id,
         "scenario": args.scenario,
         "condition": args.condition,
@@ -229,9 +299,12 @@ def cmd_start(args):
         "git": git_state(),
         "cpufreq_start": cpufreq,
         "power_start": power,
+        "energy_mode": args.energia,
+        "lat_us": args.lat_us,
+        "energy_start": energy_state(),
         "busy_processes_start": busy_processes(),
     }
-    avisos = check_conditions(cpufreq, power)
+    avisos = check_conditions(cpufreq, power) + energy_avisos(meta["energy_start"], args.energia)
     meta["avisos_start"] = avisos
     with open(args.out, "w") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -254,6 +327,14 @@ def cmd_end(args):
     names = [n for n in args.containers.split(",") if n] if args.containers else []
     cpufreq = cpufreq_state()
     power = power_state()
+    energy = energy_state()
+    mode = meta.get("energy_mode", "fixa")
+    lat_us = meta.get("lat_us", 10)
+    deep = deep_idle_delta(meta.get("energy_start"), energy, lat_us)
+    avisos = check_conditions(cpufreq, power) + energy_avisos(energy, mode)
+    if mode == "fixa" and deep["deep_usage"] > 0:
+        avisos.append(f"repouso profundo usado {deep['deep_usage']} vezes durante a execução "
+                      f"({deep['deep_time_us']} us)")
     meta["end"] = {
         "finished_ns": time.time_ns(),
         "status": args.status,
@@ -261,8 +342,12 @@ def cmd_end(args):
         "containers": container_info(client, names),
         "cpufreq_end": cpufreq,
         "power_end": power,
-        "avisos_end": check_conditions(cpufreq, power),
+        "energy_end": energy,
+        "deep_idle": deep,
+        "avisos_end": avisos,
     }
+    for a in avisos:
+        print(f"[meta] AVISO (fim): {a}", file=sys.stderr, flush=True)
     tmp = args.out + ".tmp"
     with open(tmp, "w") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -281,6 +366,10 @@ def main():
     s.add_argument("--condition", required=True)
     s.add_argument("--param", action="append", default=[], help="KEY=VALUE, repetível")
     s.add_argument("--strict", action="store_true")
+    s.add_argument("--energia", choices=["fixa", "padrao"], default="fixa",
+                   help="fixa: exige frequência fixa e bloqueio de repouso (avisos/--strict)")
+    s.add_argument("--lat-us", type=int, default=10,
+                   help="estados com despertar acima disso contam como profundos")
 
     e = sub.add_parser("end")
     e.add_argument("--out", required=True)

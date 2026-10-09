@@ -39,6 +39,7 @@ Registra cada tentativa em <RUN_ID>_atk.csv (em memória; gravado no fim):
   outcome      connected | refused | error | saturated | timeout
   rc           reason code do CONNACK (vazio se não houve CONNACK)
   hs_ms        latência do handshake: t_conn_ns - t_start_ns, em ms
+  resumed      com TLS: 1 se a sessão foi retomada, 0 se handshake completo
   detail       mensagem curta de erro, quando houver
 
 A taxa efetiva (conexões abertas por segundo em F3) é a verificação de
@@ -83,9 +84,32 @@ stop_flag = threading.Event()
 seq_counter = [0]
 
 
+# Um único contexto TLS para todas as tentativas (decisão de 07/10/2026). Criar
+# um contexto por tentativa relia o ca.crt a cada conexão e gastava CPU do
+# atacante, sem mudar o trabalho do broker. Compartilhar o contexto NÃO ativa a
+# retomada de sessão: o módulo ssl do Python só retoma uma sessão se ela for
+# passada explicitamente (parâmetro session=), o que o paho não faz. Cada
+# tentativa continua com handshake completo; a coluna "resumed" do CSV confere
+# isso por tentativa (esperado: sempre 0).
+_TLS_CTX = None
+
+
 def _tls_context():
-    ctx = ssl.create_default_context(cafile=CA_CERT)
-    return ctx
+    global _TLS_CTX
+    if _TLS_CTX is None:
+        _TLS_CTX = ssl.create_default_context(cafile=CA_CERT)
+    return _TLS_CTX
+
+
+def _session_resumed(client):
+    """1 se a conexão TLS retomou uma sessão anterior, 0 se não; '' sem TLS."""
+    if not USE_TLS:
+        return ""
+    try:
+        sock = client.socket()
+        return int(bool(sock.session_reused)) if sock is not None else ""
+    except Exception:
+        return ""
 
 
 def record(d):
@@ -130,12 +154,13 @@ def attempt(n):
             inflight.release()
             return
 
-    outcome, detail = "error", ""
+    outcome, detail, resumed = "error", "", ""
     try:
         client.connect(BROKER_HOST, BROKER_PORT, keepalive=60)
         client.loop_start()
         if got.wait(timeout=CONNECT_TIMEOUT):
             t_conn = time.time_ns()
+            resumed = _session_resumed(client)
             if result["ok"]:
                 outcome = "connected"
                 if FLOOD_MODE == "publish":
@@ -170,7 +195,7 @@ def attempt(n):
             pass
 
     record({"t_start_ns": t_start, "t_conn_ns": t_conn, "outcome": outcome,
-            "rc": result["rc"], "detail": detail})
+            "rc": result["rc"], "resumed": resumed, "detail": detail})
     inflight.release()
 
 
@@ -210,6 +235,8 @@ def main():
         print("[atk] F3_START_NS/F3_STOP_NS não definidos; nada a fazer.", flush=True)
         _write()
         return
+    if USE_TLS:
+        _tls_context()   # cria o contexto antes de F3, fora da janela do ataque
     sch = threading.Thread(target=scheduler)
     sch.start()
     sch.join()
@@ -238,11 +265,11 @@ def _write():
     rows.sort(key=lambda d: d["t_start_ns"])
     with open(out_path, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["t_start_ns", "t_conn_ns", "outcome", "rc", "hs_ms", "detail"])
+        w.writerow(["t_start_ns", "t_conn_ns", "outcome", "rc", "hs_ms", "resumed", "detail"])
         for d in rows:
             hs_ms = (d["t_conn_ns"] - d["t_start_ns"]) / 1e6
             w.writerow([d["t_start_ns"], d["t_conn_ns"], d["outcome"],
-                        d["rc"], f"{hs_ms:.3f}", d["detail"]])
+                        d["rc"], f"{hs_ms:.3f}", d.get("resumed", ""), d["detail"]])
 
     from collections import Counter
     c = Counter(d["outcome"] for d in rows)
@@ -253,6 +280,9 @@ def _write():
         span = (max(d["t_start_ns"] for d in reached) - min(d["t_start_ns"] for d in reached)) / 1e9
     eff = len(reached) / span if span else 0.0
     print(f"[atk] tentativas: {dict(c)}", flush=True)
+    if USE_TLS:
+        n_res = sum(1 for d in rows if d.get("resumed") == 1)
+        print(f"[atk] sessões TLS retomadas: {n_res} (esperado: 0)", flush=True)
     print(f"[atk] taxa efetiva (abertas+recusadas): {eff:.1f}/s (alvo {TARGET_RATE}/s) -> {out_path}", flush=True)
 
 

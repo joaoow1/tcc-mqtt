@@ -101,9 +101,14 @@ if os.path.exists(phases_path):
         return 100.0 * dc / (b - a)
 
     print("\nPor fase (latência e perda pelo instante de envio; entrega pelo de chegada)")
+    host_col = None
+    if host is not None:
+        host_col = "busy_pct" if "busy_pct" in host.columns else "cpu_pct"
+    has_cg = host is not None and any(c.startswith("cg_") for c in host.columns)
     print(f"  {'fase':12s} {'dur s':>6s} {'env':>6s} {'rec':>6s} {'perda%':>7s} "
           f"{'L50 ms':>7s} {'L95 ms':>7s} {'envio/s':>8s} {'entr/s':>7s} "
-          f"{'CPU%':>6s} {'anon MiB':>8s} {'host%':>6s} {'MHz':>5s}")
+          f"{'CPU%':>6s} {'anon MiB':>8s} {'host%':>6s} {'hmax%':>6s} {'MHz':>5s}"
+          + (f" {'cli%':>6s} {'atk%':>6s} {'deep':>5s}" if has_cg else ""))
     for i in range(5):
         k, k2 = order[i], order[i + 1]
         if k not in tb or k2 not in tb:
@@ -124,14 +129,41 @@ if os.path.exists(phases_path):
         if res is not None and "anon_mib" in res.columns:
             part = res[(res["t_ns"] >= a) & (res["t_ns"] < b)]
             anon = part["anon_mib"].mean() if len(part) else float("nan")
-        hcpu = hmhz = float("nan")
+        hcpu = hmax = hmhz = cli = atk = float("nan")
+        deep = ""
         if host is not None:
             hp = host[(host["t_ns"] >= a) & (host["t_ns"] < b)]
             if len(hp):
-                hcpu = hp["cpu_pct"].mean()
+                hcpu = hp[host_col].mean()
+                hmax = hp[host_col].max()
                 fcols = [c for c in hp.columns if c.startswith("freq")]
                 hmhz = hp[fcols].mean().mean() if fcols else float("nan")
+                if has_cg:
+                    cc = [c for c in ("cg_publisher_pct", "cg_subscriber_pct")
+                          if c in hp.columns and hp[c].notna().any()]
+                    cli = sum(hp[c].mean() for c in cc) if cc else float("nan")
+                    if "cg_attacker_pct" in hp.columns and hp["cg_attacker_pct"].notna().any():
+                        atk = hp["cg_attacker_pct"].mean()
+                    deep = int(hp["deep_n"].sum()) if "deep_n" in hp.columns else ""
         print(f"  {names[k]:12s} {dur:6.1f} {n_sent:6d} {n_rec:6d} {loss:7.2f} "
               f"{l50:7.3f} {l95:7.3f} {send_rate:8.2f} {deliv:7.2f} "
-              f"{cpu:6.2f} {anon:8.2f} {hcpu:6.1f} {hmhz:5.0f}")
-    print("  * F1 é descartada na análise. host% = CPU da máquina inteira (0-100).")
+              f"{cpu:6.2f} {anon:8.2f} {hcpu:6.1f} {hmax:6.1f} {hmhz:5.0f}"
+              + (f" {cli:6.1f} {atk:6.1f} {deep!s:>5s}" if has_cg else ""))
+    print(f"  * F1 é descartada na análise. host% = ocupação média da máquina (0-100; coluna {host_col});")
+    print("    hmax% = maior amostra de 1 s. cli%/atk% = CPU dos clientes legítimos/atacante (100% = 1 núcleo).")
+    print("    deep = usos de repouso profundo (esperado 0 com energia fixa).")
+
+    # ------------------------------------------------------------ atacante
+    atk_path = f"{prefix}_atk.csv"
+    if os.path.exists(atk_path) and "F3" in tb and "F4" in tb:
+        atk_df = pd.read_csv(atk_path)
+        f3s = (tb["F4"] - tb["F3"]) / 1e9
+        counts = atk_df["outcome"].value_counts().to_dict()
+        reached = atk_df[atk_df["outcome"].isin(["connected", "refused"])]
+        ok = atk_df[atk_df["outcome"] == "connected"]["hs_ms"]
+        print(f"\nAtacante: {len(atk_df)} tentativas em F3 ({f3s:.0f} s) {counts}")
+        print(f"  taxa efetiva (abertas+recusadas): {len(reached) / f3s:.1f}/s")
+        if len(ok):
+            print(f"  handshake (connected): p50 {ok.median():.2f} ms | p95 {ok.quantile(0.95):.2f} ms | máx {ok.max():.2f} ms")
+        if "resumed" in atk_df.columns and atk_df["resumed"].notna().any():
+            print(f"  sessões TLS retomadas: {int((atk_df['resumed'] == 1).sum())} (esperado 0)")
