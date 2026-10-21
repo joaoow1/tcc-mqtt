@@ -59,7 +59,8 @@ plano de análise (`docs/plano_analise_v1.1.md`).
 
 - Linux, Docker Engine e Docker Compose (as imagens são fixadas por *digest*);
 - Python 3 com os pacotes de `requirements.txt` (análise e figuras);
-- OpenSSL e `mosquitto_passwd` (geração dos certificados e do arquivo de senhas).
+- OpenSSL (geração dos certificados); o `mosquitto_passwd` é executado a partir da própria
+  imagem do broker (ver passo 3).
 
 As versões exatas usadas na coleta principal estão em `ambiente.txt` e no Apêndice A da
 monografia.
@@ -167,7 +168,7 @@ monitor/              instrumentação: CPU/memória do broker, ocupação do ho
 docker-compose.yml    orquestração do ambiente (seleção de cenário por variáveis)
 scripts/              geração de plano, execução, certificados e figuras
 analysis/             consolidação, testes de hipótese e conferência
-docs/                 plano de análise (pré-registro)
+docs/                 plano de análise (congelado pela tag plano-analise-v1)
 data/processed/       dados processados versionados (ver Dados)
 monografia/           fontes LaTeX, figuras e PDF
 ambiente.txt          versões e hardware da máquina hospedeira
@@ -236,7 +237,7 @@ das execuções.
 
 São versionados apenas os **dados processados** que sustentam diretamente as análises:
 
-- `data/processed/principal_runs.csv` — tabela-mestra das 360 execuções;
+- `data/processed/principal_runs.csv` — tabela-mestra das 359 execuções analisadas;
 - `data/processed/principal_testes.csv` — testes confirmatórios (H1–H3);
 - `data/processed/principal_robustez.csv` — análise de robustez (Apêndice D);
 - `data/processed/valida_cpu_host.csv` — validação da medida de ocupação do host (Apêndice B);
