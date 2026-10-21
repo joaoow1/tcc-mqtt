@@ -10,4 +10,4 @@ referências, apendices (A–E).
 Novo nesta versão (20/10): resumo_abstract.tex, apendices.tex, figA_energia.png,
 seção "Desvios em relação à proposta" em materiais_metodos.tex, natureza do trabalho
 na folha de rosto (Monografia.tex), legendas curtas nas listas, correções de texto.
-Pendência no texto: grep "PENDENTE" (endereço do repositório, em conclusao.tex).
+Sem pendências no texto.
