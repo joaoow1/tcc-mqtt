@@ -1,0 +1,192 @@
+\chapter{Configuração do ambiente experimental}\label{apendice:configuracao}
+
+Este apêndice registra as versões de software, os identificadores das imagens de contêiner e as diferenças entre as configurações do \textit{broker} nos quatro cenários, de modo a permitir a reprodução do ambiente descrito no \cref{chap:materiais}. A \cref{tab:ap-versoes} lista as versões efetivamente empregadas na coleta principal, executada sob o \textit{commit} \texttt{7982cc8} do repositório, congelado pela etiqueta \texttt{plano-analise-v1}.
+
+\begin{table}[H]
+\centering
+\caption{Versões de software e identificadores das imagens utilizadas na coleta principal.}\label{tab:ap-versoes}
+\small
+\begin{tabular}{|p{4.6cm}|p{9.6cm}|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Componente} & \textbf{Versão} \\ \hline
+Sistema operacional & Ubuntu 26.04 LTS, \textit{kernel} 7.0.0-38-generic \\ \hline
+Docker & Engine 29.8.1, containerd 2.3.5, Compose 5.5.1 \\ \hline
+\textit{Broker} & Eclipse Mosquitto 2.1.2 \\ \hline
+Imagem do \textit{broker} & \texttt{eclipse-mosquitto@sha256:} \texttt{38c0da4f2ef84284d47b3b3eeea1cb3b} \texttt{deabe81ee10caf0cd5c5ff61ee3ea408} \\ \hline
+Imagem-base dos clientes e do atacante & \texttt{python:3.12-slim@sha256:} \texttt{f77ac9e44ae96ef2c90b8053ea08c31f} \texttt{8be030f824196b0ae4db6d462c84e51f} \\ \hline
+Biblioteca MQTT (clientes e atacante) & Eclipse Paho \texttt{paho-mqtt} 2.1.0 \\ \hline
+Python da máquina hospedeira & 3.14.4 (pandas 3.0.6, NumPy 2.5.3, SciPy 1.18.1, Matplotlib 3.11.2, psutil 7.2.2, Docker SDK 7.2.0) \\ \hline
+OpenSSL (geração de certificados) & 3.5.5 \\ \hline
+Protocolos & MQTT 3.1.1; TLS 1.3 (\texttt{TLS\_AES\_256\_GCM\_SHA384}) \\ \hline
+\end{tabular}
+\end{table}
+
+Os certificados foram emitidos por uma autoridade certificadora própria, com chaves RSA de 2.048 \textit{bits} e assinatura SHA-256; apenas o servidor apresentou certificado, conforme o escopo de autenticação do servidor definido na proposta. As quatro configurações compartilharam as opções \texttt{set\_tcp\_nodelay true}, \texttt{persistence false}, \texttt{log\_dest stdout} e \texttt{connection\_messages false}, e diferiram apenas nas opções resumidas na \cref{tab:ap-config}.
+
+\begin{table}[H]
+\centering
+\caption{Opções do Mosquitto que diferenciam os quatro cenários de segurança.}\label{tab:ap-config}
+\small
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Opção} & \textbf{s1} & \textbf{s2} & \textbf{s3} & \textbf{s4} \\ \hline
+\texttt{listener} & 1883 & 1883 & 8883 & 8883 \\ \hline
+\texttt{allow\_anonymous} & \texttt{true} & \texttt{false} & \texttt{true} & \texttt{false} \\ \hline
+\texttt{password\_file} & -- & sim & -- & sim \\ \hline
+\texttt{cafile}, \texttt{certfile}, \texttt{keyfile} & -- & -- & sim & sim \\ \hline
+\texttt{tls\_version} & -- & -- & \texttt{tlsv1.3} & \texttt{tlsv1.3} \\ \hline
+\end{tabular}
+\end{table}
+
+\chapter{Validação da medida de ocupação da máquina hospedeira}\label{apendice:cpu-host}
+
+A ocupação da CPU da máquina hospedeira foi usada como critério de validade das execuções sob ataque (média inferior a 90\% na fase de ataque). Para verificar a medida adotada, um processo de teste, fixado em um processador lógico, alternou trabalho e espera com ciclo de 50\% em diferentes períodos, de 0,5 a 10~ms. Para cada período, a ocupação de referência foi obtida pelo tempo de execução registrado pelo escalonador do Linux (\texttt{/proc/<pid>/schedstat}, em nanossegundos, sem amostragem por tique), somado à ocupação de fundo do processador, e comparada com a medida adotada no trabalho (\texttt{busy\_pct}, calculada como $1 - \textit{ocioso}/\textit{tempo de parede}$) e com o cálculo usual por amostragem de tique, empregado pela biblioteca \texttt{psutil}. A \cref{tab:ap-cpuhost} apresenta o resultado.
+
+\begin{table}[H]
+\centering
+\caption[Validação da medida de ocupação da máquina hospedeira]{Ocupação de um processador lógico sob carga sintética de ciclo conhecido: referência, medida adotada (\texttt{busy\_pct}) e cálculo por amostragem de tique (\texttt{psutil}), em pontos percentuais.}\label{tab:ap-cpuhost}
+\small
+\begin{tabular}{|c|c|c|c|c|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Período (ms)} & \textbf{Referência} & \textbf{\texttt{busy\_pct}} & \textbf{Erro} & \textbf{\texttt{psutil}} & \textbf{Erro} \\ \hline
+0,5 & 56,3 & 56,0 & -0,3 & 54,1 & -2,2 \\ \hline
+1,0 & 56,7 & 52,3 & -4,3 & 0,3 & -56,3 \\ \hline
+2,0 & 57,1 & 52,2 & -5,0 & 51,1 & -6,0 \\ \hline
+4,0 & 56,6 & 51,7 & -4,9 & 51,2 & -5,4 \\ \hline
+10,0 & 56,1 & 50,7 & -5,4 & 50,3 & -5,7 \\ \hline
+\end{tabular}
+\end{table}
+
+A medida adotada manteve erro absoluto de no máximo 5,4 pontos percentuais em todos os períodos, sempre no sentido da subestimação, enquanto o cálculo por amostragem de tique chegou a indicar ocupação praticamente nula para uma carga real de cerca de 57\% no período de 1~ms, efeito de sincronia entre o ciclo da carga e o tique do \textit{kernel}. O viés de quatro a cinco pontos da medida adotada é declarado entre as limitações do trabalho; por subestimar a ocupação, ele torna o critério de validade de 90\% ligeiramente menos conservador. Na coleta principal, a maior média de ocupação em uma execução foi inferior a 70\% (\cref{tab:ap-secundarias}), margem que absorve esse viés.
+
+\chapter{Efeito do regime de energia da CPU}\label{apendice:energia}
+
+Durante a calibração da carga normal, observou-se que, com o gerenciamento de energia padrão do sistema operacional, a latência e o consumo de CPU por mensagem mudavam de patamar conforme a taxa de publicação. A \cref{fig:ap-energia} compara o lote de calibração \texttt{cal1}, executado com o gerenciamento padrão, com o diagnóstico \texttt{diag\_pm}, executado com o regime de energia fixo adotado em todas as medições posteriores: \textit{governor} \texttt{performance}, frequência mínima igual à máxima e bloqueio dos estados de repouso com latência de despertar superior a 10~$\mu$s.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figA_energia.png}
+\caption[Efeito do regime de energia na latência e na CPU do \textit{broker}]{Latência mediana (a) e CPU do \textit{broker} (b) em função da taxa de publicação, no cenário sem segurança e sem ataque, com o gerenciamento de energia padrão e com o regime de energia fixo (média $\pm$ desvio-padrão entre execuções).}\label{fig:ap-energia}
+\end{figure}
+
+Com o gerenciamento padrão, a latência mediana permaneceu em torno de 0,57~ms até 400~msg/s e caiu abruptamente para cerca de 0,34~ms a partir de 800~msg/s, comportamento atribuído aos processadores que entravam em estados de repouso profundos entre mensagens em taxas baixas e permaneciam ativos em taxas altas. Com o regime fixo, esse degrau desapareceu, e a latência variou de forma contínua e em patamar inferior (\cref{tab:ap-energia}). O consumo de CPU por mensagem também se alterou: a 400~msg/s, o \textit{broker} consumiu 6,06\% de um núcleo com o gerenciamento padrão e 2,90\% com o regime fixo. Como o efeito do regime de energia seria confundido com o efeito dos cenários de segurança --- que alteram a carga de trabalho e, portanto, o tempo ocioso dos processadores ---, o regime fixo foi adotado e verificado em cada execução, sem nenhum uso de estados de repouso profundos registrado na coleta principal.
+
+\begin{table}[H]
+\centering
+\caption[Latência e CPU do \textit{broker} com gerenciamento de energia padrão e fixo]{Latência mediana e CPU do \textit{broker} nas taxas comuns aos dois lotes, com gerenciamento de energia padrão (\texttt{cal1}) e regime fixo (\texttt{diag\_pm}).}\label{tab:ap-energia}
+\small
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+ & \multicolumn{2}{c|}{\textbf{L50 (ms)}} & \multicolumn{2}{c|}{\textbf{CPU do \textit{broker} (\%)}} \\ \cline{2-5}
+\rowcolor[HTML]{C0C0C0}
+\multirow{-2}{*}{\textbf{Taxa (msg/s)}} & \textbf{Padrão} & \textbf{Fixo} & \textbf{Padrão} & \textbf{Fixo} \\ \hline
+10 & 0,570 & 0,368 & 0,20 & 0,11 \\ \hline
+400 & 0,554 & 0,306 & 6,06 & 2,90 \\ \hline
+1200 & 0,343 & 0,289 & 9,92 & 7,68 \\ \hline
+\end{tabular}
+\end{table}
+
+\chapter{Análise de robustez dos testes de hipótese}\label{apendice:robustez}
+
+O plano de análise previu a escolha do teste por comparação a partir do teste de normalidade de Shapiro-Wilk: t de Welch quando os dois grupos foram compatíveis com a normalidade, e Mann-Whitney nos demais casos. Como essa escolha depende dos próprios dados, as 24 comparações confirmatórias foram repetidas aplicando-se um único teste a todas elas --- primeiro o de Mann-Whitney, depois o t de Welch ---, mantendo a correção de Holm dentro de cada família e o requisito de que a diferença estivesse na direção prevista. A \cref{tab:ap-robustez} apresenta o resultado.
+
+\begin{table}[H]
+\centering
+\caption[Análise de robustez das 24 comparações confirmatórias]{Valores de $p$ ajustados por Holm e decisão sobre $H_0$ nas 24 comparações confirmatórias: procedimento pré-registrado (teste escolhido por Shapiro-Wilk), Mann-Whitney em todas e t de Welch em todas.}\label{tab:ap-robustez}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|l|l|l|l|l|c|c|c|c|c|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+ & & & & & \multicolumn{2}{c|}{\textbf{Pré-registrado}} & \multicolumn{2}{c|}{\textbf{MW em todas}} & \multicolumn{2}{c|}{\textbf{Welch em todas}} \\ \cline{6-11}
+\rowcolor[HTML]{C0C0C0}
+\textbf{H} & \textbf{Par} & \textbf{Cond.} & \textbf{Métrica} & \textbf{Teste} & $p_{\mathrm{Holm}}$ & \textbf{Rejeita} & $p_{\mathrm{Holm}}$ & \textbf{Rejeita} & $p_{\mathrm{Holm}}$ & \textbf{Rejeita} \\ \hline
+H1 & s3--s1 & C0 & L50 & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s3--s1 & C0 & CPU & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s3--s1 & C1 & L50 & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s3--s1 & C1 & CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s3--s1 & C2 & L50 & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s3--s1 & C2 & CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s4--s2 & C0 & L50 & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s4--s2 & C0 & CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s4--s2 & C1 & L50 & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s4--s2 & C1 & CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s4--s2 & C2 & L50 & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H1 & s4--s2 & C2 & CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H2 & s2--s1 & C1 & $\Delta L$ & Welch & 0,132 & não & 0,319 & não & 0,120 & não \\ \hline
+H2 & s2--s1 & C1 & $\Delta$CPU & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H2 & s2--s1 & C2 & $\Delta L$ & Welch & 0,411 & não & 0,474 & não & 0,274 & não \\ \hline
+H2 & s2--s1 & C2 & $\Delta$CPU & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H2 & s4--s3 & C1 & $\Delta L$ & MW & 0,492 & não & 0,492 & não & 0,452 & não \\ \hline
+H2 & s4--s3 & C1 & $\Delta$CPU & MW & 0,411 & não & 0,474 & não & 0,120 & não \\ \hline
+H2 & s4--s3 & C2 & $\Delta L$ & Welch & $<$0,001 & não & $<$0,001 & não & $<$0,001 & não \\ \hline
+H2 & s4--s3 & C2 & $\Delta$CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H3 & s3--s1 & C1 & $\Delta L$ & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H3 & s3--s1 & C1 & $\Delta$CPU & MW & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H3 & s4--s2 & C1 & $\Delta L$ & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+H3 & s4--s2 & C1 & $\Delta$CPU & Welch & $<$0,001 & sim & $<$0,001 & sim & $<$0,001 & sim \\ \hline
+\end{tabular}
+\begin{flushleft}\footnotesize MW: Mann-Whitney. ``Rejeita'' exige $p_{\mathrm{Holm}} < 0{,}05$ e diferença na direção prevista pela hipótese.\end{flushleft}
+\end{table}
+
+Nenhuma das 24 decisões se alterou com a troca do teste. As comparações em que a hipótese nula não foi rejeitada continuaram não rejeitadas com qualquer dos testes, e a comparação s4--s3 em C2 para $\Delta L$ manteve-se significativa na direção contrária à prevista pela H2. A escolha do teste condicionada à normalidade, portanto, não influenciou as conclusões.
+
+Foi verificada, ainda, a sensibilidade das conclusões a uma execução realizada com o computador desconectado da rede elétrica (cenário s3, condição C1, último bloco), situação que o plano de análise previa repetir e que só foi identificada após a coleta. Essa execução apresentou o maior valor da célula em todas as métricas primárias, 9,7\% acima do segundo maior valor em L50 e 1,1\% acima em CPU. Repetidos os 24 testes sem ela, nenhuma decisão se alterou.
+
+Por fim, o plano previa, para a H1 em carga normal, o uso das fases F2 a F4; a implementação utilizou apenas F3, a mesma janela das condições com ataque. Com a média das latências medianas de F2 a F4, a diferença entre os cenários com e sem TLS foi de 0,067~ms em ambos os pares, contra 0,068~ms em F3, e a CPU em F2 diferiu em 3,7 a 4,1 pontos percentuais, contra 3,9 a 4,0 em F3, com $p < 0{,}001$ em todos os casos, sem alteração das decisões.
+
+\chapter{Métricas secundárias}\label{apendice:secundarias}
+
+A \cref{tab:ap-secundarias} reúne as métricas secundárias por célula experimental, na fase de ataque (F3) ou na janela equivalente das execuções sem ataque, e a \cref{tab:ap-atacante} descreve a atuação do gerador de ataque. As taxas de envio e de entrega mantiveram-se na carga nominal de 800~msg/s, a perda foi nula e o tempo de recuperação foi zero em todas as 359 execuções analisadas, de modo que essas métricas não discriminaram os cenários na intensidade de ataque adotada.
+
+\begin{table}[H]
+\centering
+\caption[Métricas secundárias por cenário e condição]{Métricas secundárias por cenário e condição na fase F3: latência no percentil 95 (L95), variação da memória anônima do \textit{broker} em relação à linha de base, taxas de envio e de entrega, perda máxima, tempo de recuperação máximo e ocupação da máquina hospedeira (média $\pm$ desvio-padrão entre execuções).}\label{tab:ap-secundarias}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|l|l|r|c|c|c|c|c|r|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Cen.} & \textbf{Cond.} & \textbf{$n$} & \textbf{L95 (ms)} & \textbf{$\Delta$Mem. (MB)} & \textbf{Envio} & \textbf{Entrega} & \textbf{Perda} & \textbf{T\textsubscript{rec} (s)} & \textbf{Host (\%)} \\ \hline
+s1 & C0 & 30 & 0,34 $\pm$ 0,00 & 0,00 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 15,4 $\pm$ 0,2 \\ \hline
+s2 & C0 & 30 & 0,34 $\pm$ 0,01 & 0,00 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 15,7 $\pm$ 1,1 \\ \hline
+s3 & C0 & 30 & 0,42 $\pm$ 0,00 & 0,00 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 18,7 $\pm$ 0,3 \\ \hline
+s4 & C0 & 30 & 0,42 $\pm$ 0,01 & 0,00 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 18,6 $\pm$ 0,2 \\ \hline
+s1 & C1 & 30 & 0,47 $\pm$ 0,02 & 1,18 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 31,9 $\pm$ 0,5 \\ \hline
+s2 & C1 & 30 & 0,44 $\pm$ 0,02 & 0,01 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 30,7 $\pm$ 0,7 \\ \hline
+s3 & C1 & 30 & 10,71 $\pm$ 33,32 & 7,88 $\pm$ 0,30 & 800,0 & 799,8 & 0 & 0 & 66,7 $\pm$ 0,6 \\ \hline
+s4 & C1 & 30 & 5,54 $\pm$ 9,18 & 0,27 $\pm$ 0,19 & 800,0 & 800,0 & 0 & 0 & 64,5 $\pm$ 0,5 \\ \hline
+s1 & C2 & 30 & 0,45 $\pm$ 0,03 & 0,01 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 32,5 $\pm$ 0,6 \\ \hline
+s2 & C2 & 30 & 0,44 $\pm$ 0,02 & 0,00 $\pm$ 0,00 & 800,0 & 800,0 & 0 & 0 & 30,7 $\pm$ 0,6 \\ \hline
+s3 & C2 & 30 & 3,43 $\pm$ 0,05 & 0,28 $\pm$ 0,06 & 800,0 & 800,0 & 0 & 0 & 68,6 $\pm$ 0,2 \\ \hline
+s4 & C2 & 29 & 3,84 $\pm$ 0,13 & 0,23 $\pm$ 0,04 & 800,0 & 800,0 & 0 & 0 & 64,4 $\pm$ 0,3 \\ \hline
+\end{tabular}
+\begin{flushleft}\footnotesize Envio e entrega em mensagens por segundo; perda em mensagens.\end{flushleft}
+\end{table}
+
+A latência no percentil 95 acompanhou a mediana nos cenários sem TLS, mas, nos cenários com TLS sob inundação por conexões, apresentou média e dispersão elevadas, influenciadas por poucas execuções com picos isolados --- na célula s3/C1, duas execuções superaram 20~ms, a maior delas a desconectada da rede elétrica, com 186~ms ---, o que é coerente com os picos intermitentes observados nas séries temporais. A variação média da memória do \textit{broker} foi inferior a 8~MB em todas as células, com máximo individual de 9,0~MB; os maiores acréscimos ocorreram nos cenários sem autenticação sob inundação por conexões, nos quais as conexões do atacante eram aceitas.
+
+\begin{table}[H]
+\centering
+\caption[Atuação do gerador de ataque por cenário e condição]{Atuação do gerador de ataque na fase F3: taxa lançada, desfecho médio das 12.000 tentativas por execução, tempo mediano de estabelecimento da conexão (\textit{handshake}) e CPU dos contêineres do atacante e dos clientes legítimos (média entre execuções).}\label{tab:ap-atacante}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|l|c|c|c|c|c|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Cen.} & \textbf{Cond.} & \textbf{Taxa (/s)} & \textbf{Aceitas} & \textbf{Recusadas} & \textbf{Erros} & \textbf{\textit{Handshake} (ms)} & \textbf{CPU atac. / clientes (\%)} \\ \hline
+s1 & C1 & 200,0 & 12000 & 0 & 0 & 1,31 & 38,3 / 56,9 \\ \hline
+s2 & C1 & 200,0 & 0 & 12000 & 0 & -- & 35,5 / 56,2 \\ \hline
+s3 & C1 & 200,0 & 12000 & 0 & 0 & 8,25 & 99,9 / 69,2 \\ \hline
+s4 & C1 & 200,0 & 0 & 12000 & 0 & -- & 96,4 / 68,2 \\ \hline
+s1 & C2 & 200,0 & 12000 & 0 & 0 & 1,29 & 39,6 / 56,6 \\ \hline
+s2 & C2 & 200,0 & 0 & 12000 & 0 & -- & 35,5 / 56,1 \\ \hline
+s3 & C2 & 200,0 & 12000 & 0 & 0 & 7,61 & 102,1 / 71,0 \\ \hline
+s4 & C2 & 200,0 & 0 & 12000 & 0 & -- & 96,4 / 68,3 \\ \hline
+\end{tabular}
+\begin{flushleft}\footnotesize Nos cenários com autenticação, o atacante, sem credenciais válidas, teve todas as conexões recusadas e não chegou a publicar; o tempo de \textit{handshake} não foi registrado nesses casos.\end{flushleft}
+\end{table}

@@ -1,0 +1,171 @@
+\chapter{Materiais e métodos}\label{chap:materiais}
+
+Este capítulo descreve as ferramentas, o ambiente experimental, o protocolo de coleta e o tratamento estatístico efetivamente adotados na execução do trabalho. A pesquisa caracteriza-se como de natureza experimental, conduzida em ambiente local e controlado, no qual quatro configurações de segurança de um \textit{broker} MQTT foram submetidas a carga normal e a ataques de inundação, com coleta automatizada e análise quantitativa de métricas de desempenho e de resiliência~\citep{WAZLAWICK2020}. Em relação ao previsto na proposta, o desenho geral foi mantido; os parâmetros que, naquela etapa, dependiam de testes-piloto foram fixados após a calibração e estão registrados nas seções seguintes, com os desvios assinalados.
+
+\section{Ferramentas}\label{sec:ferramentas}
+
+O ambiente foi construído sobre o \textit{broker} de código aberto Eclipse Mosquitto, escolhido por sua ampla adoção, leveza e por já ter sido empregado em estudos correlatos~\citep{light2017mosquitto, nguyen2026dos}. A geração de tráfego legítimo (um cliente publicador e um assinante) foi realizada por \textit{scripts} próprios desenvolvidos com a biblioteca Eclipse Paho em linguagem Python; os certificados TLS foram gerados com a ferramenta OpenSSL e a autenticação foi configurada por meio do utilitário \texttt{mosquitto\_passwd}. O tráfego malicioso de inundação foi produzido por um \textit{script} atacante próprio, também em Python, capaz de gerar grande volume de tentativas de conexão e de publicação a taxa controlada. O consumo de recursos foi monitorado a partir dos \textit{cgroups} do Linux: a CPU e a memória do \textit{broker} foram coletadas pela API do Docker (equivalente ao \texttt{docker stats}), e a ocupação da máquina hospedeira e de cada contêiner, por rotinas próprias em Python apoiadas na biblioteca \texttt{psutil} e na leitura direta de \texttt{/proc} e dos \textit{cgroups}. Todo o ambiente foi executado sobre Linux, com o \textit{broker}, os clientes legítimos e o atacante isolados em contêineres Docker, favorecendo o controle do experimento e a reprodutibilidade.
+
+Optou-se por não executar a ferramenta cAdvisor, prevista na proposta, durante as medições: ela lê a mesma fonte de dados (as estatísticas de \textit{cgroup} expostas pela API do Docker) e introduziria carga adicional na máquina hospedeira, já restrita em núcleos. A coleta foi feita diretamente dos \textit{cgroups}, com a granularidade e a precisão descritas na \cref{sec:instrumentacao}.
+
+\subsection{Especificações da máquina hospedeira}\label{sec:hardware}
+
+Os experimentos foram conduzidos em uma única máquina hospedeira, um computador portátil com processador Intel Core i3-7020U de 2,30~GHz, com dois núcleos físicos e quatro processadores lógicos (\textit{Hyper-Threading}), sem \textit{Turbo Boost} e com suporte a AES-NI. A topologia de processadores, confirmada por \texttt{lscpu}, associa os processadores lógicos~0 e~2 ao primeiro núcleo físico e os processadores~1 e~3 ao segundo. A máquina dispunha de 16~GB de memória RAM e de uma unidade de estado sólido de 240~GB dedicada ao sistema operacional. A \cref{tab:ambiente} resume as versões de \textit{software} utilizadas, fixadas para garantir a reprodutibilidade; as imagens de contêiner foram fixadas por \textit{digest} (resumo criptográfico), de modo que cada execução registra a imagem exata empregada. Os identificadores completos e as opções de configuração de cada cenário estão no \cref{apendice:configuracao}.
+
+\begin{table}[htb!]
+\centering
+\caption{Versões de software e de imagens do ambiente experimental.}
+\label{tab:ambiente}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|l|l|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Componente} & \textbf{Versão} \\ \hline
+Sistema operacional & Ubuntu 26.04 LTS, \textit{kernel} 7.0.0-38-generic \\ \hline
+Docker Engine / containerd / Compose & 29.8.1 / 2.3.5 / 5.5.1 \\ \hline
+Broker Mosquitto (imagem \texttt{eclipse-mosquitto}) & 2.1.2 (\textit{digest} \texttt{sha256:38c0da4f\ldots}) \\ \hline
+Clientes e atacante (imagem \texttt{python}) & 3.12-slim (\textit{digest} \texttt{sha256:f77ac9e4\ldots}) \\ \hline
+Biblioteca cliente (Eclipse Paho) & paho-mqtt 2.1.0 \\ \hline
+Protocolo MQTT & 3.1.1 \\ \hline
+TLS / OpenSSL & TLS 1.3 (\texttt{TLS\_AES\_256\_GCM\_SHA384}) / OpenSSL 3.5.5 \\ \hline
+Análise (Python do hospedeiro) & Python 3.14, pandas 3.0, NumPy 2.5, SciPy 1.18, Matplotlib 3.11 \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+\section{Cenários de segurança}\label{sec:cenarios}
+
+Foram configurados os quatro cenários de segurança previstos, resultantes do cruzamento dos fatores \textit{autenticação} e \textit{TLS} em um arranjo fatorial $2\times2$, conforme a \cref{tab:cenarios}. Em todos eles, a persistência em disco foi desabilitada (\texttt{persistence false}), de modo que cada execução iniciasse com o \textit{broker} em estado limpo, e o algoritmo de Nagle foi desligado no \textit{broker} (\texttt{set\_tcp\_nodelay true}), pelos motivos discutidos na \cref{sec:nagle}. A autenticação, quando presente, empregou um único par de credenciais de teste e o arquivo de senhas gerado pelo \texttt{mosquitto\_passwd}. A criptografia empregou certificados RSA de 2048~bits emitidos por uma autoridade certificadora própria, com TLS 1.3 exigido pelo \textit{broker}.
+
+\begin{table}[htb!]
+\centering
+\caption{Cenários de segurança avaliados.}
+\label{tab:cenarios}
+\begin{tabular}{|c|l|c|c|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Cenário} & \textbf{Descrição} & \textbf{Autenticação} & \textbf{TLS} & \textbf{Porta} \\ \hline
+s1 & Sem segurança          & Não & Não & 1883 \\ \hline
+s2 & Somente autenticação   & Sim & Não & 1883 \\ \hline
+s3 & Somente TLS            & Não & Sim & 8883 \\ \hline
+s4 & Autenticação e TLS     & Sim & Sim & 8883 \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Carga de trabalho legítima}\label{sec:carga}
+
+A operação normal foi representada por um cliente publicador e um cliente assinante, ambos implementados com a biblioteca Paho (MQTT 3.1.1, QoS~1), trocando mensagens de aproximadamente 128~bytes em um único tópico. O publicador controlou a cadência de publicação por meio de um relógio monotônico e registrou a confirmação de cada mensagem (PUBACK); o excedente, quando o \textit{broker} ficava lento, permanecia enfileirado no próprio cliente. A latência foi medida de ponta a ponta, do instante da chamada de publicação até a chegada da mensagem ao assinante, com base em um \textit{timestamp} inserido no \textit{payload} e no relógio único da máquina hospedeira; dessa forma, a medição inclui a fila do cliente quando o \textit{broker} está sobrecarregado, evitando o viés de omissão coordenada.
+
+A taxa de publicação foi fixada em \textbf{800 mensagens por segundo}, valor definido após a calibração (\cref{sec:piloto}). A proposta previa a escolha da carga pela ocupação de CPU do \textit{broker}; os testes-piloto mostraram, contudo, que a 1600~mensagens por segundo os próprios clientes legítimos em Python saturavam um processador lógico já na linha de base, o que tornaria a CPU dos clientes --- e não a do \textit{broker} --- o fator limitante sob ataque. A 800~mensagens por segundo os clientes operaram com folga (cerca de 56\% de um processador lógico nos cenários com TLS), isolando melhor o comportamento do \textit{broker}. Adotou-se um único publicador; essa escolha é retomada como limitação na \cref{sec:limitacoes_conclusao}.
+
+\section{Gerador de ataque de inundação}\label{sec:atacante}
+
+O ataque de inundação foi gerado em \textbf{malha aberta}: o atacante disparou tentativas a uma taxa-alvo fixa, sem aguardar a conclusão da tentativa anterior. Esse regime é essencial à validade do experimento, pois, em malha fechada (uma tentativa após a outra), cada tentativa com TLS demoraria mais, o atacante geraria menos tentativas por segundo justamente nos cenários com TLS, e o ataque ficaria artificialmente mais fraco onde se pretende medir maior sensibilidade. O atacante não enviou credenciais válidas, representando o caso mais favorável à hipótese de proteção por autenticação (a recusa não exige a verificação de senha). Para reduzir o custo de processamento do próprio atacante, foi criado um único contexto TLS reutilizado entre as tentativas; a ausência de retomada de sessão foi verificada por tentativa, de modo que todo estabelecimento de conexão com TLS executou o \textit{handshake} completo.
+
+Foram implementadas as duas condições de ataque previstas: no \textbf{flood de CONNECT} (C1), o atacante abriu conexões e as manteve abertas e ociosas; no \textbf{flood de PUBLISH} (C2), o atacante abriu a conexão, publicou em um tópico sem assinante e a encerrou. Como o atacante não dispunha de credenciais válidas, nos cenários com autenticação (s2 e s4) suas conexões foram recusadas e a publicação não chegou a ocorrer; nesses cenários, a condição C2 consistiu, na prática, em uma inundação por conexões de curta duração. A intensidade do ataque foi fixada em \textbf{200 tentativas por segundo}, única para os quatro cenários (\cref{sec:piloto}). Para cada tentativa, o atacante registrou o resultado (conexão aceita, recusada, com erro ou não lançada por saturação do próprio atacante) e a latência do \textit{handshake}. A partir desses registros, distinguiram-se duas taxas: a \textbf{taxa lançada} --- tentativas efetivamente enviadas ao \textit{broker} por segundo, que corresponde à dose de trabalho imposta a ele --- e a \textbf{taxa completada} --- tentativas que obtiveram resposta (aceitas ou recusadas). A distinção é necessária porque, sob TLS, o \textit{broker} executa o \textit{handshake} inclusive em tentativas que o atacante não consegue completar; nesses casos, uma taxa completada baixa não indica que o \textit{broker} foi poupado, e sim que ele ficou sobrecarregado.
+
+\section{Testes-piloto e calibração}\label{sec:piloto}
+
+Antes da coleta principal, dois lotes exploratórios de testes-piloto fixaram os parâmetros que, na proposta, dependiam de calibração; esses lotes não integram a análise confirmatória. A escolha dos parâmetros apoiou-se nos fatores variados por \citet{patel2024resilience} e seguiu o princípio de nunca ajustar um parâmetro observando a diferença entre cenários.
+
+A \textbf{carga normal} foi fixada em 800 mensagens por segundo (\cref{sec:carga}): a 1600 mensagens por segundo, os clientes legítimos em Python saturavam um processador lógico já na linha de base, tornando-se um fator de confusão, ao passo que a 800 operavam com folga. A \textbf{intensidade do ataque} foi fixada em 200 tentativas por segundo, por ser a maior taxa em que o atacante sustentou ao menos 95\% da taxa-alvo nos quatro cenários mantendo a máquina hospedeira abaixo de 90\% de ocupação. Os pilotos evidenciaram que o atacante em Python, executado em uma única máquina, é limitado pela própria CPU ao realizar os \textit{handshakes} TLS, não sustentando taxas superiores a cerca de 200 tentativas por segundo nos cenários com TLS --- limitação retomada na \cref{sec:limitacoes_conclusao}. Evidenciaram, também, que sob TLS o \textit{broker} executa o \textit{handshake} inclusive em tentativas que o atacante não conclui, o que motivou a distinção entre taxa lançada e taxa completada (\cref{sec:atacante}). A duração da fase de pós-ataque (F4) e o critério de tempo de recuperação foram calibrados nas execuções de carga normal (\cref{sec:trec}).
+
+\section{Protocolo experimental}\label{sec:protocolo}
+
+O experimento cruzou os quatro cenários de segurança (s1--s4) com três condições de carga --- \textbf{C0}, carga normal sem ataque; \textbf{C1}, flood de CONNECT; e \textbf{C2}, flood de PUBLISH ---, totalizando doze células. Cada célula foi repetida 30 vezes, resultando em \textbf{360 execuções}. A unidade experimental é a \textbf{execução}, não a mensagem: mensagens de uma mesma execução não são independentes (compartilham o estado do \textit{broker} e da máquina e são autocorrelacionadas no tempo), de modo que cada execução foi reduzida a um valor-resumo por métrica e por fase, e os testes compararam 30 valores contra 30. As 360 execuções foram organizadas em 30 blocos, cada um contendo as 12 células em ordem sorteada por uma semente fixa registrada no repositório, o que distribui ao longo do tempo eventuais efeitos de ordem, de aquecimento e de deriva térmica.
+
+Todas as execuções, inclusive as de carga normal (C0), seguiram a mesma linha do tempo, descrita na \cref{tab:fases}. A fase de aquecimento (F1) foi descartada da análise; em C0, a fase de ataque (F3) não contém atacante e serve de controle, evidenciando que, sem ataque, a latência não varia entre as fases. Os instantes de início de cada fase, no relógio da máquina hospedeira, foram calculados uma única vez no começo de cada execução e gravados em um arquivo de metadados, permitindo atribuir cada mensagem à sua fase.
+
+\begin{table}[htb!]
+\centering
+\caption{Linha do tempo de cada execução.}
+\label{tab:fases}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|l|c|l|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Fase} & \textbf{Duração (s)} & \textbf{Conteúdo} \\ \hline
+F0 --- ocioso        & 10 & \textit{broker} sem clientes (repouso) \\ \hline
+F1 --- aquecimento   & 10 & início da carga legítima (descartada) \\ \hline
+F2 --- linha de base & 30 & somente carga legítima (referência pré-ataque) \\ \hline
+F3 --- ataque        & 60 & carga legítima e atacante (em C0, somente carga) \\ \hline
+F4 --- pós-ataque    & 45 & atacante encerrado (recuperação) \\ \hline
+dreno                & 5  & encerramento \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+Para garantir a estabilidade das medições, cada execução foi conduzida com a energia da CPU fixada: o \textit{governor} em \texttt{performance}, a frequência mínima igualada à máxima (2300~MHz) e os estados de repouso profundo do processador bloqueados por meio de uma requisição de latência máxima de 10~\textmu s ao \textit{driver} \texttt{cpu\_dma\_latency}. A fixação foi comprovada \textbf{por execução}: os metadados registram a frequência, a alimentação e os contadores de uso dos estados de repouso, e um modo estrito recusou automaticamente qualquer execução iniciada sem energia fixa. Em todos os lotes, o número de usos de estados de repouso profundo foi zero. A necessidade dessa fixação foi constatada na calibração da carga e está documentada no \cref{apendice:energia}. As mensagens de conexão do \textit{broker} foram desabilitadas durante as medições (\texttt{connection\_messages false}), pois, sob \textit{flood}, cada tentativa gerava duas linhas de \textit{log} e isso acrescentava CPU ao \textit{broker} e ao \textit{daemon} do Docker de forma desigual entre os cenários.
+
+\section{Instrumentação e métricas}\label{sec:instrumentacao}
+
+Todas as métricas foram calculadas por execução e por fase. A \cref{tab:metricas} resume as definições operacionais. A latência mediana (L50) e a CPU do \textit{broker} foram definidas como métricas primárias; as demais, como secundárias e descritivas. A ocupação de CPU é expressa em porcentagem de um processador lógico (100\% corresponde a um processador lógico plenamente ocupado; o \textit{broker} Mosquitto é de thread única e satura próximo de 100\%).
+
+\begin{table}[htb!]
+\centering
+\caption{Definições operacionais das métricas.}
+\label{tab:metricas}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|l|l|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Métrica} & \textbf{Definição} & \textbf{Papel} \\ \hline
+Latência & Mediana (L50) e percentil 95 (L95) da latência das mensagens, por fase & primária (L50) \\ \hline
+CPU do \textit{broker} & Diferença do tempo de CPU acumulado do \textit{cgroup} na fase, dividida pela duração & primária \\ \hline
+Memória & Máximo da memória anônima do \textit{cgroup} na fase, menos a média em F2 & secundária \\ \hline
+Taxa de envio & PUBACKs recebidos pelo publicador na fase, por segundo & secundária \\ \hline
+Taxa de entrega & Mensagens distintas recebidas pelo assinante na fase, por segundo & secundária \\ \hline
+Perda & Mensagens enviadas na fase que nunca chegaram ao assinante & secundária \\ \hline
+Tempo de recuperação & Intervalo até a latência e a entrega retornarem aos níveis de F2 (\cref{sec:trec}) & secundária \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+A CPU do \textit{broker} foi obtida pela diferença do tempo de CPU acumulado (\texttt{cpu\_\allowbreak total\_\allowbreak ns}) entre o fim e o início de cada fase, em vez da média de amostras instantâneas, o que fornece o tempo de CPU exato consumido na fase e evita o erro de amostragem a 1~Hz. A memória foi medida como memória anônima do \textit{cgroup}, de modo a não contabilizar o \textit{cache} de páginas do sistema. A latência utilizou o instante de envio para a atribuição à fase e para o cálculo da perda, e o instante de chegada para a taxa de entrega; duplicatas decorrentes do QoS~1 foram removidas pela identificação sequencial da mensagem, mantendo-se a primeira chegada.
+
+A ocupação da máquina hospedeira foi medida, por processador lógico, como a fração do tempo decorrido em que o processador não esteve ocioso, a partir dos contadores de ociosidade de \texttt{/proc/stat}, contabilizados com precisão pelo \textit{kernel} em modo sem tique. Essa medida substituiu o cálculo usual baseado em amostragem no tique do \textit{kernel} (via \texttt{psutil}), que, em uma carga conhecida, apresentou erro de até 56~pontos percentuais; a medida adotada apresentou erro de, no máximo, aproximadamente 5~pontos percentuais, com viés negativo (subestimação) de 4 a 5~pontos, declarado entre as limitações (\cref{apendice:cpu-host}). A CPU de cada contêiner (\textit{broker}, publicador, assinante e atacante) foi lida do \texttt{cpu.stat} do respectivo \textit{cgroup}, registrando-se a contenção de recursos entre eles.
+
+\subsection{Tempo de recuperação}\label{sec:trec}
+
+O tempo de recuperação foi definido operacionalmente a partir de janelas de 1~segundo nas fases F2 e F4. Calcularam-se, em F2, a mediana das medianas de latência por janela ($L_{\text{ref}}$) e a entrega média por janela ($E_{\text{ref}}$). Uma janela de F4 foi considerada \textit{normal} quando a latência mediana não excedeu $1{,}15 \times L_{\text{ref}}$ e a entrega não ficou abaixo de $0{,}90 \times E_{\text{ref}}$. O tempo de recuperação foi o intervalo entre o fim de F3 e o início da primeira sequência de cinco janelas normais consecutivas; execuções sem essa sequência até o fim de F4 foram tratadas como censuradas. Os limiares foram calibrados nas execuções de carga normal (C0), nas quais, por não haver ataque, a recuperação deve ser imediata: a variação natural da latência mediana por janela não excedeu 5\% da referência, de modo que os limiares adotados mantêm a taxa de falso alarme nula com folga.
+
+\section{Análise estatística}\label{sec:estatistica}
+
+O plano de análise foi fixado e versionado no repositório, por meio de um \textit{commit} e de uma \textit{tag}, \textbf{antes} da coleta principal, o que fornece um registro datado e responde à questão de se os testes foram escolhidos após a observação dos dados. Apenas as comparações confirmatórias descritas a seguir sustentam a decisão sobre as hipóteses; as demais análises são descritivas ou exploratórias.
+
+As hipóteses foram operacionalizadas conforme a \cref{tab:hipoteses}. A \textbf{H1} (custo do TLS) compara os níveis absolutos de latência e de CPU entre cenários com e sem TLS. A \textbf{H2} (efeito protetor da autenticação) e a \textbf{H3} (sensibilidade ao \textit{handshake}) comparam a \textbf{degradação dentro da execução}, medida por $\Delta L = \ln(\text{L50}_{F3}/\text{L50}_{F2})$, que vale zero sem degradação e cresce quando a latência aumenta, e por $\Delta\text{CPU} = \text{CPU}_{F3} - \text{CPU}_{F2}$, em pontos percentuais. Em cada par comparado, apenas um fator varia.
+
+\begin{table}[htb!]
+\centering
+\caption{Comparações confirmatórias por hipótese.}
+\label{tab:hipoteses}
+\begin{tabular}{|c|l|l|l|c|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Hipótese} & \textbf{Pares} & \textbf{Condições} & \textbf{Métricas} & \textbf{Testes} \\ \hline
+H1 & s3--s1, s4--s2 & C0, C1, C2 & L50, CPU (nível) & 12 \\ \hline
+H2 & s2--s1, s4--s3 & C1, C2 & $\Delta L$, $\Delta$CPU & 8 \\ \hline
+H3 & s3--s1, s4--s2 & C1 & $\Delta L$, $\Delta$CPU & 4 \\ \hline
+\end{tabular}
+\end{table}
+
+Cada comparação seguiu o procedimento: teste de normalidade de Shapiro-Wilk em cada grupo ($\alpha = 0{,}05$); havendo normalidade nos dois grupos, aplicou-se o teste \textit{t} de Welch (que não pressupõe variâncias iguais), caso contrário o teste de Mann-Whitney; em ambos, bilateral, com $\alpha = 0{,}05$. Dentro de cada família de hipóteses (12, 8 e 4 comparações), aplicou-se a correção de Holm-Bonferroni para o controle do erro acumulado. Rejeitou-se H0 quando o valor-$p$ ajustado ficou abaixo de 0,05 \textbf{e} a diferença esteve na direção prevista; uma diferença significativa na direção oposta foi relatada como evidência contrária à hipótese. O tamanho de efeito foi reportado pelo $g$ de Hedges (quando aplicado o teste \textit{t}) ou pela correlação rank-bisserial (quando aplicado o teste de Mann-Whitney), e a diferença em unidades físicas foi acompanhada de intervalo de confiança de 95\% obtido por reamostragem \textit{bootstrap} (10.000 reamostragens, com semente fixa). Nenhuma execução foi excluída pelo valor de uma métrica de resultado; a indisponibilidade do \textit{broker}, caso ocorresse, seria tratada como resultado, e não como falha. A sensibilidade das conclusões à escolha do teste foi verificada após a coleta, repetindo-se as 24 comparações com um único teste para todas (\cref{apendice:robustez}).
+
+Como verificação de manipulação, exigiu-se que a taxa lançada do atacante atingisse pelo menos 95\% da taxa-alvo em cada célula de ataque, assegurando que a dose pretendida foi de fato imposta ao \textit{broker}. Como critério de validade, exigiu-se que a ocupação média da máquina hospedeira na fase de ataque permanecesse abaixo de 90\%, de modo a atribuir a degradação ao \textit{broker}, e não à saturação da máquina.
+
+\section{Controle de ameaças à validade}\label{sec:ameacas}
+
+Além da energia fixa e da verificação de manipulação já descritas, foram adotados os seguintes controles. A contenção de recursos --- inerente a um ambiente de dois núcleos físicos, no qual \textit{broker}, clientes e atacante competem pela CPU --- foi quantificada por execução, pela ocupação da máquina hospedeira e de cada contêiner. Avaliou-se, nos testes-piloto, a fixação de cada componente a processadores distintos (\textit{cpuset}); a estratégia foi descartada porque, com apenas quatro processadores lógicos, não havia arranjo que reservasse cerca de um processador para os clientes, um para o \textit{broker} e um para o atacante sem que os clientes saturassem já na linha de base. A contenção permaneceu, portanto, como limitação de \textit{hardware}, declarada e quantificada.
+
+\subsection{Desligamento do algoritmo de Nagle}\label{sec:nagle}
+
+Durante os testes-piloto, observou-se que o estabelecimento de conexões com TLS~1.3 levava cerca de 46~ms, valor com distribuição estreita, característica de um temporizador e não de um custo de processamento. O exame revelou que a causa era a interação entre o algoritmo de Nagle e a confirmação atrasada (\textit{delayed ACK}) do TCP: o \textit{broker} retinha o \texttt{CONNACK} à espera da confirmação do cliente, somando aproximadamente 40~ms ao \textit{handshake}. Com o algoritmo de Nagle desligado no \textit{broker} (\texttt{set\_tcp\_nodelay true}), o tempo caiu para cerca de 6~ms, sem alteração mensurável na CPU do \textit{broker}. A opção foi aplicada igualmente aos quatro cenários, para que a comparação não dependesse de um temporizador do TCP, e o ajuste é declarado como elemento de configuração do ambiente.
+
+\section{Desvios em relação à proposta e ao plano de análise}\label{sec:desvios}
+
+O desenho experimental aprovado na proposta foi mantido, mas alguns procedimentos foram alterados durante a execução, e dois eventos da coleta não seguiram exatamente o plano de análise. Esses desvios são reunidos aqui para facilitar a comparação com a proposta.
+
+Quanto aos procedimentos, a condição de ataque prevista na proposta, que abrangia inundação de conexões e de publicações, foi desdobrada em duas condições analisadas separadamente (C1 e C2), o que elevou o experimento a três condições e 360 execuções. O teste \textit{t} de Student previsto foi substituído pelo teste \textit{t} de Welch, que não pressupõe variâncias iguais entre os grupos, mantendo-se o teste de Mann-Whitney na ausência de normalidade. A ferramenta cAdvisor não foi executada durante as medições, pelos motivos expostos na \cref{sec:ferramentas}, e a ocupação da máquina hospedeira passou a ser medida pelos contadores de ociosidade do \textit{kernel}, e não pelo cálculo usual da biblioteca \texttt{psutil}, que se mostrou impreciso (\cref{apendice:cpu-host}). A carga normal foi composta por um único publicador, e a intensidade do ataque foi limitada pela capacidade do atacante, conforme descrito na \cref{sec:piloto}.
+
+Quanto à coleta, a primeira execução do plano (cenário s4, condição C2) foi registrada como já realizada pelo controle de retomada do lote e não foi executada nem reposta, o que deixou essa célula com 29 repetições. Uma execução do cenário s3 na condição C1 foi realizada com o computador desconectado da rede elétrica; o plano previa a repetição nesse caso, mas a ocorrência só foi identificada após a coleta, e a execução foi mantida. Por fim, o plano previa usar as fases F2 a F4 na comparação da H1 sob carga normal, e a implementação utilizou a fase F3. O \cref{apendice:robustez} mostra que nenhum desses eventos alterou as decisões sobre as hipóteses.
+

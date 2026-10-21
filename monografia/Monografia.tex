@@ -1,0 +1,127 @@
+%----------------------------------------------------------------------------------
+% Exemplo do uso da classe upf-ccc.cls. Veja o arquivo .cls
+% para mais detalhes e instruções.
+%----------------------------------------------------------------------------------
+
+%----------------------------------------------------------------------------------
+% Para usuários Linux/ Mac OS X:
+% - Para utilizar o pacote Português Brasileiro, é necessário
+% instalar o pacote texlive-lang-portuguese
+%----------------------------------------------------------------------------------
+
+% Seleção de idioma da proposta de TCC. Por enquanto as únicas opções
+% suportadas são 'brazilian' e 'english'
+%\documentclass[num-refs,brazilian,oneside]{upf-ppgca}
+\documentclass[alpha-refs,brazilian,oneside]{upf-ccc}
+
+%----------------------------------------------------------------
+% Coloque seus pacotes abaixo.
+%
+% Obs.: muitos pacotes de uso comum do LaTeX, como amsmath,
+% geometry e url já são automaticamente incluídos pela classe
+% (veja o arquivo .cls). Isso torna obrigatória a presença destes
+% no sistema para o uso desta classe, mas ao mesmo tempo o uso se
+% torna mais simples. Antes de incluir qualquer novo pacote, confira
+% se a classe já o faz, observando o comando \RequirePackage
+%
+%----------------------------------------------------------------
+% Para inserção de figuras.
+\usepackage{graphicx}
+% Utilize a opção 'pdftex' se você estiver usando o pdflatex (que
+% permite figuras em formatos como .jpg ou .png)
+%\usepackage[pdftex]{graphicx}
+% Para tabelas com elementos ocupando mais de uma linha
+\usepackage{multirow}
+% Para frações na mesma linha (ex. ⅓).
+\usepackage{nicefrac}
+% Para inserir figuras lado a lado.
+\usepackage{subfigure}
+% Para converter imagens EPS para PDF
+\usepackage{epstopdf}
+% Para numerar sequencialmente figuras, tabelas e equações,
+% do início ao fim do documento (não reinicia a numeração a cada
+% novo capítulo incluído neste documento).
+\usepackage{chngcntr}
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
+\counterwithout{equation}{chapter}
+\counterwithout{footnote}{chapter}
+% Mantém a numeração sequencial de citação somente para o corpo do
+% texto, ignorando contagem a partir de sumários e listas
+\usepackage{notoccite}
+% Para ajustar um elemento dentro das margens da página
+\usepackage{adjustbox}
+% Para customizar itemize, enumerate
+\usepackage{enumitem}
+% Para sublegendas em tabelas, figuras e quadros
+\usepackage{threeparttable}
+% Para aceitar frases sublinhadas com quebras de linha
+\usepackage{soul}
+\usepackage{todonotes}
+\newlist{todolist}{itemize}{2}
+\setlist[todolist]{label=$\square$}
+
+%----------------------------------------------------------------
+% Autor (OBRIGATÓRIO)
+%----------------------------------------------------------------
+\author{João Otávio Quevedo e Silva}
+
+%----------------------------------------------------------------
+% Título (OBRIGATÓRIO). Devem ser passados DOIS parâmetros,
+% o título em português E o inglês, não importando o idioma
+% escolhido. Os títulos são utilizados para a montagem da capa,
+% resumo e abstract mais tarde.
+%----------------------------------------------------------------
+\title{Avaliação experimental do impacto de TLS e autenticação no desempenho de um broker MQTT sob carga e ataques de flood}
+      {Experimental evaluation of the impact of TLS and authentication on the performance of an MQTT broker under load and flood attacks}
+
+%----------------------------------------------------------------
+% Opções para o tipo de trabalho (OBRIGATÓRIO)
+%----------------------------------------------------------------
+\tipotrabalho{\monografia}  % Monografias em geral.
+
+%----------------------------------------------------------------
+% Orientador (OBRIGATÓRIO). Aqui vc deve indicar o nome do orientador
+% do seu trabalho final.
+%----------------------------------------------------------------
+\orientador{Marco Antonio Sandini Trentin}
+
+%----------------------------------------------------------------
+% Natureza do trabalho na folha de rosto (a classe só a preenche
+% para dissertação e tese). [VALIDAR texto exigido pelo curso]
+%----------------------------------------------------------------
+\Addlcwords{e de da do das dos}
+\makeatletter
+\renewcommand*{\PP@descricao}{Monografia apresentada ao curso de Ciência da Computação do Instituto de Tecnologia da Universidade de Passo Fundo, como requisito parcial para a obtenção do grau de Bacharel em Ciência da Computação.}
+\makeatother
+
+%----------------------------------------------------------------
+% A capa é inserida automaticamente. Por isso não é necessário
+% chamar \maketitle
+%----------------------------------------------------------------
+
+%----------------------------------------------------------------
+% O espaçamento entre linhas é colocado de maneira automática!
+% As únicas seções que não têm espaçamento 1,5 são o resumo e
+% o abtract. Veja nestes locais como é feita a definição.
+%----------------------------------------------------------------
+
+\begin{document}
+\include{resumo_abstract}
+\listoffigures
+\listoftables
+\tableofcontents
+\include{introducao}
+\include{fundamentacao}
+\include{trabalhos_relacionados}
+\include{materiais_metodos}
+\include{resultados}
+\include{discussao}
+\include{conclusao}
+\renewcommand*{\bibname}{\capbib}
+\clearpage\phantomsection\addcontentsline{toc}{chapter}{\MakeUppercase{\capbib}}
+\bibliography{referencias,referencias_mqtt,referencias_novas}
+
+\appendix
+\include{apendices}
+\end{document}

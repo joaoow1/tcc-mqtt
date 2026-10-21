@@ -1,0 +1,13 @@
+Monografia — versão de 20/10/2026 (compila com a classe upf-ccc do curso).
+
+Compilar:  pdflatex Monografia && bibtex Monografia && pdflatex Monografia && pdflatex Monografia
+(Testado: 0 erros, 0 referências/citações indefinidas, 53 páginas.)
+
+Ordem: resumo_abstract, listas de figuras e tabelas, sumário, introducao, fundamentacao,
+trabalhos_relacionados, materiais_metodos, resultados, discussao, conclusao,
+referências, apendices (A–E).
+
+Novo nesta versão (20/10): resumo_abstract.tex, apendices.tex, figA_energia.png,
+seção "Desvios em relação à proposta" em materiais_metodos.tex, natureza do trabalho
+na folha de rosto (Monografia.tex), legendas curtas nas listas, correções de texto.
+Pendência no texto: grep "PENDENTE" (endereço do repositório, em conclusao.tex).

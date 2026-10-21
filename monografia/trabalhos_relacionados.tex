@@ -1,0 +1,36 @@
+\chapter{Trabalhos relacionados}\label{chap:relacionados}
+
+Este capítulo discute as pesquisas correlatas e identifica a lacuna que motivou este trabalho. A busca por referências foi conduzida nas bases Google Scholar, IEEE Xplore, ACM Digital Library, SpringerLink e MDPI, utilizando combinações dos termos \textit{MQTT}, \textit{security}, \textit{TLS}, \textit{authentication}, \textit{denial of service}, \textit{flood} e \textit{performance}. A triagem priorizou publicações recentes e diretamente relacionadas à segurança e ao desempenho de \textit{brokers} MQTT. A busca, realizada inicialmente na elaboração da proposta, foi atualizada durante a execução do trabalho, com a incorporação de publicações de 2026.
+
+\section{Resiliência de brokers sob ataque}\label{sec:rel-ataque}
+
+O estudo de \citet{nguyen2026dos} comparou a resiliência dos \textit{brokers} Mosquitto, HiveMQ e EMQX frente a ataques de inundação por publicação, avaliando latência, perda de pacotes, vazão, uso de CPU e tempo de recuperação; entre os resultados, o Mosquitto apresentou recuperação rápida, porém com elevação de latência e perda moderada de mensagens sob ataque. \citet{patel2024resilience} examinaram a resiliência do Mosquitto executado em \textit{Raspberry Pi} diante de ataques DDoS com pacotes MQTT gerados por \textit{fuzzing}, sem habilitar TLS ou autenticação no \textit{broker}, variando o nível de QoS, o tamanho do \textit{payload} e o número de atacantes. \citet{vaccari2020slowite} propuseram e validaram o ataque SlowITe contra o Mosquitto, demonstrando a viabilidade de uma negação de serviço de baixa taxa, e, posteriormente, disponibilizaram o conjunto de dados MQTTset, com tráfego MQTT legítimo e malicioso, para apoiar pesquisas na área~\citep{vaccari2020mqttset}. Sobre esse conjunto de dados, \citet{negesse2026ddos} compararam modelos de aprendizado profundo para a detecção de ataques de inundação contra \textit{brokers} MQTT, obtendo acurácia superior a 99\% com redes LSTM; o trabalho insere-se na linha de detecção de intrusão, e não avalia o efeito dos mecanismos de segurança sobre o \textit{broker}.
+
+\section{Custo dos mecanismos de segurança}\label{sec:rel-custo}
+
+O trabalho de \citet{petridou2025tls} realizou uma avaliação empírica do MQTT com TLS em dispositivos restritos, quantificando o consumo de CPU, o tempo de execução e o uso de memória ao longo das fases do TLS, e concluiu que a segurança é viável, mas impõe sobrecarga não desprezível. Em linha semelhante, \citet{delvallesoto2026tradeoff} compararam, em nós ESP32, o MQTT sem cifragem, o MQTT sobre TLS~1.2 e um esquema híbrido de troca de chaves por curvas elípticas com cifragem AES; o TLS apresentou o maior consumo de energia e de latência, atribuído principalmente ao \textit{handshake}, enquanto o esquema híbrido mostrou sobrecarga intermediária. \citet{azhar2026mqtttls}, também em ESP32 e com um \textit{broker} em nuvem, observaram que o TLS elevou a latência média em cerca de 14\% e o tamanho dos pacotes em cerca de 31\%, compromisso considerado aceitável. Esses estudos caracterizam o custo da segurança em operação normal, sem submeter o sistema a ataques.
+
+\section{Síntese e lacuna}\label{sec:rel-lacuna}
+
+Observa-se, a partir dos trabalhos analisados, que a literatura trata de forma predominante a sobrecarga imposta pelos mecanismos de segurança \emph{ou} a resiliência do \textit{broker} a ataques, abordando essas duas dimensões de maneira isolada. Estudos como os de \citet{petridou2025tls}, \citet{delvallesoto2026tradeoff} e \citet{azhar2026mqtttls} concentram-se no custo de desempenho da segurança em operação normal, enquanto trabalhos como os de \citet{nguyen2026dos}, \citet{patel2024resilience} e \citet{vaccari2020slowite} enfatizam a robustez frente a diferentes vetores de ataque --- e \citet{negesse2026ddos}, a sua detecção ---, sem variar de modo sistemático as configurações de segurança do \textit{broker}. As publicações incorporadas durante a execução reforçam essa constatação. A \cref{tab:relacionados} posiciona este trabalho frente aos estudos discutidos, evidenciando que nenhum deles avalia, em um mesmo experimento, as configurações de segurança e a resposta a ataques. Essa lacuna fundamenta a abordagem experimental detalhada no \cref{chap:materiais}.
+
+\begin{table}[htb!]
+\centering
+\caption{Posicionamento deste trabalho frente aos trabalhos relacionados.}
+\label{tab:relacionados}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{|l|l|c|c|l|}
+\hline
+\rowcolor[HTML]{C0C0C0}
+\textbf{Trabalho} & \textbf{Broker(s)} & \textbf{\begin{tabular}[c]{@{}c@{}}Avalia\\ TLS/Aut.\end{tabular}} & \textbf{\begin{tabular}[c]{@{}c@{}}Avalia\\ ataque\end{tabular}} & \textbf{Métricas principais} \\ \hline
+\citet{nguyen2026dos}      & \begin{tabular}[c]{@{}l@{}}Mosquitto, HiveMQ,\\ EMQX\end{tabular} & Não      & Sim (\textit{flood})  & \begin{tabular}[c]{@{}l@{}}Latência, perda, vazão,\\ CPU, recuperação\end{tabular} \\ \hline
+\citet{patel2024resilience}& Mosquitto               & Não       & Sim (DDoS)           & \begin{tabular}[c]{@{}l@{}}Vazão, tempo\\ de transmissão\end{tabular} \\ \hline
+\citet{vaccari2020slowite} & Mosquitto               & Não       & Sim (SlowITe)        & \begin{tabular}[c]{@{}l@{}}Disponibilidade\\ do serviço\end{tabular} \\ \hline
+\citet{negesse2026ddos}    & --- (conjunto de dados) & Não       & Sim (detecção)       & \begin{tabular}[c]{@{}l@{}}Acurácia de\\ detecção\end{tabular} \\ \hline
+\citet{petridou2025tls}    & Mosquitto               & Sim (TLS) & Não                  & \begin{tabular}[c]{@{}l@{}}CPU, memória,\\ tempo, vazão\end{tabular} \\ \hline
+\citet{delvallesoto2026tradeoff} & não informado     & Sim (TLS) & Não                  & \begin{tabular}[c]{@{}l@{}}Energia, latência,\\ memória\end{tabular} \\ \hline
+\citet{azhar2026mqtttls}   & HiveMQ Cloud            & Sim (TLS) & Não                  & \begin{tabular}[c]{@{}l@{}}Latência, tamanho\\ de pacote\end{tabular} \\ \hline
+\textbf{Este trabalho}     & Mosquitto               & Sim (TLS + Aut.) & Sim (\textit{flood}) & \begin{tabular}[c]{@{}l@{}}Latência, CPU, memória,\\ envio/entrega, perda, recuperação\end{tabular} \\ \hline
+\end{tabular}%
+}
+\end{table}
