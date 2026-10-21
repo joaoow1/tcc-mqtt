@@ -16,7 +16,7 @@ Comparações:
   H3 (sensibilidade do handshake): s3-s1, s4-s2; C1; métricas dL e dCPU.          4
 
 Uso:
-  python analysis/tests.py principal --raw-dir data/processed
+  python analysis/tests.py principal --in-dir data/processed
 """
 import argparse
 import os
