@@ -11,3 +11,16 @@ Claude outputs/
 
 # dados de execução
 data/raw/
+
+# LaTeX
+monografia/*.aux
+monografia/*.log
+monografia/*.bbl
+monografia/*.blg
+monografia/*.out
+monografia/*.toc
+monografia/*.lof
+monografia/*.lot
+monografia/*.fls
+monografia/*.fdb_latexmk
+monografia/*.synctex.gz
