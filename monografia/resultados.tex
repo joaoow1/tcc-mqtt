@@ -6,7 +6,7 @@ Este capítulo apresenta os resultados das 360 execuções planejadas, conduzida
 
 Das 360 execuções planejadas, 359 foram analisadas; uma célula (s4 sob flood de PUBLISH) ficou com 29 repetições, porque a primeira execução do plano, pertencente a essa célula, foi registrada como já realizada pelo controle de retomada do lote e, por isso, não foi executada nem reposta. Não houve falha de execução nem uso de estados de repouso profundo do processador em nenhum lote, confirmando a estabilidade da fixação de energia. A árvore do repositório permaneceu limpa, e todas as execuções registraram em seus metadados o \textit{commit} \texttt{7982cc8}, sob o qual o plano de análise foi congelado.
 
-As verificações de validade foram satisfeitas. A taxa lançada do atacante atingiu ao menos 95\% da taxa-alvo em todas as células de ataque, confirmando que a dose de 200 tentativas por segundo foi de fato imposta ao \textit{broker}. Nenhuma execução apresentou ocupação média da máquina hospedeira igual ou superior a 90\% na fase de ataque; quatro execuções registraram um pico instantâneo de um segundo nesse patamar, sem efeito sobre a média da fase. A perda de mensagens foi nula em todas as fases de todas as execuções. Uma execução (s3 sob flood de CONNECT, no último bloco) foi realizada com o computador desconectado da rede elétrica, situação que o plano previa repetir e que só foi identificada após a coleta; ela foi mantida na análise, e a repetição dos testes sem ela não alterou nenhuma decisão (\cref{apendice:robustez}). Por fim, a ordenação em blocos controlou a deriva temporal: em onze das doze células não houve correlação significativa da métrica primária com a ordem de execução e, na única exceção, a variação entre o primeiro e o último terço da coleta foi de 2,3\%, praticamente desprezível.
+As verificações de validade foram satisfeitas. A taxa lançada do atacante atingiu ao menos 95\% da taxa-alvo em todas as células de ataque, confirmando que a dose de 200 tentativas por segundo foi de fato imposta ao \textit{broker}. Nenhuma execução apresentou ocupação média da máquina hospedeira igual ou superior a 90\% na fase de ataque; quatro execuções registraram um pico instantâneo de um segundo nesse patamar, sem efeito sobre a média da fase. Não houve perda de mensagens na fase de ataque em nenhuma execução, nem ao longo de toda a execução nas condições sem ataque. Uma execução (s3 sob flood de CONNECT, no último bloco) foi realizada com o computador desconectado da rede elétrica, situação que o plano previa repetir e que só foi identificada após a coleta; ela foi mantida na análise, e a repetição dos testes sem ela não alterou nenhuma decisão (\cref{apendice:robustez}). Por fim, não se observou deriva temporal relevante ao longo da coleta: das 24 correlações de Spearman entre a ordem dos blocos e as métricas primárias (doze células e duas métricas), duas foram significativas ao nível de 5\%, número próximo do esperado apenas por acaso (cerca de 1,2), e a maior variação da mediana entre o primeiro e o último terço da coleta, em qualquer célula, foi de 2,9\% (\cref{apendice:robustez}).
 
 \section{Carga normal: custo do TLS em regime}\label{sec:res-c0}
 
@@ -36,7 +36,7 @@ s4 autenticação e TLS & 0,372 & 10,3 \\ \hline
 
 \section{Comportamento sob ataque}\label{sec:res-ataque}
 
-Sob ataque, o comportamento separou-se nitidamente entre os cenários com e sem TLS. A \cref{fig:cpu} mostra a CPU do \textit{broker} por cenário e condição: sob carga normal, todos os cenários permaneceram abaixo de 11\% de um processador lógico; sob ataque (C1 e C2), os cenários com TLS (s3 e s4) passaram a consumir cerca de três quartos de um processador lógico (74--77\%), enquanto os cenários sem TLS (s1 e s2) elevaram-se apenas a cerca de 11--12\%. A \cref{fig:degradacao} apresenta a degradação dentro da execução --- a razão logarítmica da latência ($\Delta L$) e a diferença de CPU ($\Delta$CPU) entre a fase de ataque e a linha de base ---, evidenciando o mesmo padrão: a degradação concentrou-se em s3 e s4, com s1~$\approx$~s2 e s4~$\approx$~s3.
+Sob ataque, o comportamento separou-se nitidamente entre os cenários com e sem TLS. A \cref{fig:cpu} mostra a CPU do \textit{broker} por cenário e condição: sob carga normal, todos os cenários permaneceram abaixo de 11\% de um processador lógico; sob ataque (C1 e C2), os cenários com TLS (s3 e s4) passaram a consumir cerca de três quartos de um processador lógico (74--77\%), enquanto os cenários sem TLS (s1 e s2) elevaram-se apenas a cerca de 11--12\%. A \cref{fig:degradacao} apresenta a degradação dentro da execução, medida pela razão logarítmica da latência ($\Delta L$) e pela diferença de CPU ($\Delta$CPU) entre a fase de ataque e a linha de base, e evidencia o mesmo padrão: a degradação concentrou-se em s3 e s4, com s1~$\approx$~s2 e s4~$\approx$~s3.
 
 As \cref{fig:serie-lat,fig:serie-entrega} detalham a evolução temporal da latência e da taxa de entrega ao longo das fases. Nos cenários com TLS, a latência saltou no início da fase de ataque e retornou ao nível de base poucos segundos após o encerramento do ataque; nos cenários sem TLS, a latência manteve-se essencialmente constante. Sob flood de CONNECT, os cenários com TLS apresentaram, além do patamar elevado, picos intermitentes de latência, compatíveis com a natureza em rajada da chegada de novas conexões e com o custo do \textit{handshake}; sob flood de PUBLISH, o patamar foi mais regular. A taxa de entrega, por sua vez, permaneceu próxima de 800 mensagens por segundo em todos os cenários durante toda a execução, o que indica que o impacto do ataque recaiu sobre a latência, e não sobre a vazão.
 
@@ -70,54 +70,67 @@ As \cref{fig:serie-lat,fig:serie-entrega} detalham a evolução temporal da lat�
 
 \section{Teste das hipóteses}\label{sec:res-hipoteses}
 
-As 24 comparações confirmatórias foram conduzidas conforme a \cref{sec:estatistica}. A \cref{tab:res-testes} resume os resultados por hipótese; os valores-$p$ são os ajustados por Holm dentro de cada família, e a coluna de decisão registra a rejeição de H0 apenas quando a diferença foi significativa \textbf{e} na direção prevista. Como a escolha entre o teste \textit{t} de Welch e o de Mann-Whitney dependeu do teste de normalidade, as 24 comparações foram repetidas com um único teste para todas; nenhuma decisão se alterou (\cref{apendice:robustez}).
+As 24 comparações confirmatórias foram conduzidas conforme a \cref{sec:estatistica}. A \cref{tab:res-testes} apresenta, para cada comparação, a diferença entre as medianas dos grupos (tratamento menos controle), com intervalo de confiança de 95\% obtido por \textit{bootstrap}, o tamanho de efeito, o valor-$p$ ajustado por Holm dentro de cada família e a decisão, que registra a rejeição de H0 apenas quando a diferença foi significativa \textbf{e} na direção prevista. Como a escolha entre o teste \textit{t} de Welch e o de Mann-Whitney dependeu do teste de normalidade, as 24 comparações foram repetidas com um único teste para todas; nenhuma decisão se alterou (\cref{apendice:robustez}).
 
-\begin{table}[htb!]
+\begin{table}[htbp]
 \centering
-\caption[Resumo dos testes confirmatórios]{Resumo dos testes confirmatórios (diferença entre medianas; $p$ ajustado por Holm; $\star$ indica rejeição de H0 na direção prevista).}
+\caption[Resultados dos testes confirmatórios]{Resultados dos testes confirmatórios: diferença entre as medianas com intervalo de confiança de 95\% (\textit{bootstrap}), tamanho de efeito, valor-$p$ ajustado por Holm e decisão ($\star$: H0 rejeitada na direção prevista).}
 \label{tab:res-testes}
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{|c|l|c|l|r|c|c|}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|c|l|c|l|l|r|r|c|c|}
 \hline
 \rowcolor[HTML]{C0C0C0}
-\textbf{Hip.} & \textbf{Par} & \textbf{Cond.} & \textbf{Métrica} & \textbf{Diferença} & \textbf{$p$ (Holm)} & \textbf{Rej. H0} \\ \hline
-H1 & s3--s1 & C0 & L50 / CPU & +0,068 ms / +4,0 pts & $<0{,}001$ & $\star$ \\ \hline
-H1 & s4--s2 & C0 & L50 / CPU & +0,068 ms / +3,9 pts & $<0{,}001$ & $\star$ \\ \hline
-H1 & s3--s1 & C1 & L50 / CPU & +1,33 ms / +62,7 pts & $<0{,}001$ & $\star$ \\ \hline
-H1 & s4--s2 & C1 & L50 / CPU & +1,33 ms / +64,1 pts & $<0{,}001$ & $\star$ \\ \hline
-H1 & s3--s1 & C2 & L50 / CPU & +1,20 ms / +64,7 pts & $<0{,}001$ & $\star$ \\ \hline
-H1 & s4--s2 & C2 & L50 / CPU & +1,34 ms / +64,0 pts & $<0{,}001$ & $\star$ \\ \hline
-H3 & s3--s1 & C1 & $\Delta L$ / $\Delta$CPU & +1,36 / +58,7 pts & $<0{,}001$ & $\star$ \\ \hline
-H3 & s4--s2 & C1 & $\Delta L$ / $\Delta$CPU & +1,37 / +60,2 pts & $<0{,}001$ & $\star$ \\ \hline
-H2 & s2--s1 & C1 & $\Delta L$ & $-0{,}013$ & 0,132 & --- \\ \hline
-H2 & s2--s1 & C1 & $\Delta$CPU & $-1{,}23$ pts & $<0{,}001$ & $\star$ \\ \hline
-H2 & s2--s1 & C2 & $\Delta L$ & $-0{,}012$ & 0,411 & --- \\ \hline
-H2 & s2--s1 & C2 & $\Delta$CPU & $-1{,}87$ pts & $<0{,}001$ & $\star$ \\ \hline
-H2 & s4--s3 & C1 & $\Delta L$ & $+0{,}003$ & 0,492 & --- \\ \hline
-H2 & s4--s3 & C1 & $\Delta$CPU & $+0{,}32$ pts & 0,411 & --- \\ \hline
-H2 & s4--s3 & C2 & $\Delta L$ & $+0{,}092$ & $<0{,}001$ & --- (direção oposta) \\ \hline
-H2 & s4--s3 & C2 & $\Delta$CPU & $-2{,}65$ pts & $<0{,}001$ & $\star$ \\ \hline
-\end{tabular}%
-}
+\textbf{Hip.} & \textbf{Par} & \textbf{Cond.} & \textbf{Métrica} & \textbf{Teste} & \textbf{Diferença [IC 95\%]} & \textbf{Efeito} & \textbf{$p$ (Holm)} & \textbf{Rej. H0} \\ \hline
+H1 & s3--s1 & C0 & L50 & MW & +0,068 [0,065; 0,072] ms & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s3--s1 & C0 & CPU & Welch & +4,0 [3,9; 4,2] pts & $g=30,4$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s3--s1 & C1 & L50 & MW & +1,33 [1,33; 1,36] ms & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s3--s1 & C1 & CPU & MW & +62,7 [62,6; 62,8] pts & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s3--s1 & C2 & L50 & Welch & +1,20 [1,18; 1,21] ms & $g=44,5$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s3--s1 & C2 & CPU & MW & +64,7 [64,5; 64,9] pts & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s4--s2 & C0 & L50 & Welch & +0,068 [0,061; 0,070] ms & $g=9{,}3$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s4--s2 & C0 & CPU & MW & +3,9 [3,8; 4,1] pts & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s4--s2 & C1 & L50 & Welch & +1,33 [1,31; 1,36] ms & $g=25,6$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s4--s2 & C1 & CPU & MW & +64,1 [63,7; 64,6] pts & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s4--s2 & C2 & L50 & Welch & +1,34 [1,31; 1,36] ms & $g=37,5$ & $<0{,}001$ & $\star$ \\ \hline
+H1 & s4--s2 & C2 & CPU & MW & +64,0 [63,6; 64,1] pts & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H3 & s3--s1 & C1 & $\Delta L$ & MW & +1,36 [1,33; 1,38] & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H3 & s3--s1 & C1 & $\Delta$CPU & MW & +58,7 [58,5; 58,9] pts & $r=1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+H3 & s4--s2 & C1 & $\Delta L$ & Welch & +1,37 [1,34; 1,41] & $g=33,5$ & $<0{,}001$ & $\star$ \\ \hline
+H3 & s4--s2 & C1 & $\Delta$CPU & Welch & +60,2 [59,7; 60,7] pts & $g=87,6$ & $<0{,}001$ & $\star$ \\ \hline
+H2 & s2--s1 & C1 & $\Delta L$ & Welch & $-$0,013 [$-$0,049; 0,013] & $g=-0{,}6$ & 0,132 & --- \\ \hline
+H2 & s2--s1 & C1 & $\Delta$CPU & Welch & $-$1,2 [$-$1,4; $-$0,9] pts & $g=-4{,}0$ & $<0{,}001$ & $\star$ \\ \hline
+H2 & s2--s1 & C2 & $\Delta L$ & Welch & $-$0,012 [$-$0,045; 0,014] & $g=-0{,}4$ & 0,411 & --- \\ \hline
+H2 & s2--s1 & C2 & $\Delta$CPU & Welch & $-$1,9 [$-$2,1; $-$1,7] pts & $g=-6{,}5$ & $<0{,}001$ & $\star$ \\ \hline
+H2 & s4--s3 & C1 & $\Delta L$ & MW & +0,003 [$-$0,028; 0,022] & $r=-0{,}10$ & 0,492 & --- \\ \hline
+H2 & s4--s3 & C1 & $\Delta$CPU & MW & +0,3 [$-$0,2; 0,8] pts & $r=0{,}20$ & 0,411 & --- \\ \hline
+H2 & s4--s3 & C2 & $\Delta L$ & Welch & +0,092 [0,070; 0,114] & $g=3{,}1$ & $<0{,}001$ & --- (oposta) \\ \hline
+H2 & s4--s3 & C2 & $\Delta$CPU & MW & $-$2,7 [$-$2,9; $-$2,3] pts & $r=-1{,}00$ & $<0{,}001$ & $\star$ \\ \hline
+\end{tabular}
+\end{adjustbox}
+\begin{flushleft}\footnotesize MW: Mann-Whitney; $r$: correlação rank-bisserial; $g$: $g$ de Hedges; pts: pontos percentuais de um processador lógico. $\Delta L$ é adimensional. Quando a diferença de medianas é próxima de zero, o sinal do tamanho de efeito pode diferir do sinal dessa diferença, pois o efeito considera a distribuição inteira dos dois grupos.\end{flushleft}
 \end{table}
 
-\subsection{H1 --- custo do TLS}\label{sec:res-h1}
+Nas 16 comparações de H1 e H3, a separação entre os grupos foi completa: todas as execuções com TLS apresentaram valores superiores aos de todas as execuções sem TLS, inclusive sob carga normal. Isso explica a correlação rank-bisserial igual a 1 e os valores muito elevados do $g$ de Hedges, entre 9 e 88. Esses valores exigem cautela na leitura. O $g$ expressa a diferença em unidades do desvio-padrão entre execuções, que foi muito pequeno em um ambiente controlado e com energia fixa; um $g$ elevado indica que a diferença é nítida diante da variação entre repetições, e não que seja grande em termos práticos. A relevância prática é avaliada pela diferença em unidades físicas: sob carga normal, o acréscimo de 0,07~ms na latência mediana, embora sem sobreposição entre os grupos, é pequeno para a maior parte das aplicações de IoT, ao passo que o acréscimo de mais de 60~pontos de CPU sob ataque é relevante em qualquer cenário.
 
-A hipótese H1 foi confirmada em todas as doze comparações: o TLS aumentou a latência e a CPU do \textit{broker}, de forma estatisticamente significativa e na direção prevista, nas três condições e nos dois pares. A magnitude, contudo, diferiu por ordem de grandeza entre o regime e o ataque. Sob carga normal, o acréscimo foi modesto (cerca de 0,07~ms de latência e 4~pontos de CPU), compatível com o custo da cifragem de um tráfego cujas conexões já estão estabelecidas. Sob ataque, o acréscimo foi muito maior (cerca de 1,2 a 1,3~ms de latência e 63 a 65~pontos de CPU), refletindo não o custo da cifragem, mas o do estabelecimento de novas conexões --- precisamente o objeto da hipótese H3.
+\subsection{H1: custo do TLS}\label{sec:res-h1}
 
-\subsection{H3 --- sensibilidade ao handshake}\label{sec:res-h3}
+A hipótese H1 foi confirmada em todas as doze comparações: o TLS aumentou a latência e a CPU do \textit{broker}, de forma estatisticamente significativa e na direção prevista, nas três condições e nos dois pares. A magnitude, contudo, diferiu por ordem de grandeza entre o regime e o ataque. Sob carga normal, o acréscimo foi modesto (cerca de 0,07~ms de latência e 4~pontos de CPU), compatível com o custo da cifragem de um tráfego cujas conexões já estão estabelecidas. Sob ataque, o acréscimo foi muito maior (cerca de 1,2 a 1,3~ms de latência e 63 a 65~pontos de CPU), e refletiu o custo do estabelecimento de novas conexões, e não o da cifragem, aspecto examinado pela hipótese H3.
 
-A hipótese H3 foi confirmada nas quatro comparações, com os maiores tamanhos de efeito do estudo. Sob flood de CONNECT (C1), os cenários sem TLS praticamente não se alteraram --- a latência mediana aumentou cerca de 16\% ($\Delta L \approx 0{,}15$) e a CPU do \textit{broker} subiu apenas alguns pontos ---, ao passo que, com TLS, a latência mediana aumentou cerca de quatro vezes e meia ($\Delta L \approx 1{,}5$) e a CPU do \textit{broker} passou de cerca de 10\% para cerca de 74\% de um processador lógico. A diferença de degradação entre os cenários com e sem TLS foi de $\Delta L \approx +1{,}36$ e $\Delta\text{CPU} \approx +59$~pontos. O custo do \textit{handshake} TLS, portanto, tornou o \textit{broker} marcadamente mais sensível a floods baseados no estabelecimento de conexões.
+\subsection{H3: sensibilidade ao handshake}\label{sec:res-h3}
 
-\subsection{H2 --- efeito protetor da autenticação}\label{sec:res-h2}
+A hipótese H3 foi confirmada nas quatro comparações. Sob flood de CONNECT (C1), os cenários sem TLS praticamente não se alteraram: a latência mediana aumentou cerca de 16\% ($\Delta L \approx 0{,}15$) e a CPU do \textit{broker} subiu apenas alguns pontos. Com TLS, a latência mediana aumentou cerca de quatro vezes e meia ($\Delta L \approx 1{,}5$), e a CPU do \textit{broker} passou de cerca de 10\% para cerca de 74\% de um processador lógico. A diferença de degradação entre os cenários com e sem TLS foi de $\Delta L \approx +1{,}36$ e $\Delta\text{CPU} \approx +59$~pontos, sem sobreposição entre os grupos: a menor degradação observada com TLS foi mais de cinco vezes maior que a maior degradação observada sem TLS, tanto na latência quanto na CPU. O custo do \textit{handshake} TLS, portanto, tornou o \textit{broker} mais sensível a floods baseados no estabelecimento de conexões.
 
-A hipótese H2 não se confirmou em termos práticos. Na métrica de latência --- aquela percebida pelo cliente legítimo ---, não houve redução significativa da degradação em nenhuma das quatro comparações; em uma delas (s4--s3, sob flood de PUBLISH), a diferença foi inclusive significativa na direção oposta, com a configuração autenticada apresentando degradação ligeiramente maior. Na CPU do \textit{broker}, observou-se redução estatisticamente significativa em três das quatro comparações, porém de magnitude pequena (entre 1,2 e 2,7~pontos percentuais, frente a degradações de dezenas de pontos) e ausente justamente no caso central da hipótese: o par autenticação+TLS contra somente TLS, sob flood de CONNECT (s4--s3, C1), não apresentou diferença. Em síntese, a rejeição precoce de conexões conferiu, no máximo, uma economia marginal de CPU quando o \textit{flood} já era de baixo custo (sem TLS), não protegeu a latência e não ofereceu proteção alguma quando o custo dominante era o \textit{handshake} TLS.
+\subsection{H2: efeito protetor da autenticação}\label{sec:res-h2}
+
+A hipótese H2 não se confirmou em termos práticos. Na latência, que é a métrica percebida pelo cliente legítimo, não houve redução significativa da degradação em nenhuma das quatro comparações; em uma delas (s4--s3, sob flood de PUBLISH), a diferença foi inclusive significativa na direção oposta, com a configuração autenticada apresentando degradação ligeiramente maior. Na CPU do \textit{broker}, observou-se redução estatisticamente significativa em três das quatro comparações, porém de magnitude pequena (entre 1,2 e 2,7~pontos percentuais, frente a degradações de dezenas de pontos) e ausente no caso central da hipótese: o par autenticação+TLS contra somente TLS, sob flood de CONNECT (s4--s3, C1), não apresentou diferença. Em síntese, a rejeição precoce de conexões conferiu, no máximo, uma economia marginal de CPU quando o \textit{flood} já era de baixo custo (sem TLS), não protegeu a latência e não ofereceu proteção alguma quando o custo dominante era o \textit{handshake} TLS.
 
 \section{Métricas secundárias}\label{sec:res-secundarias}
 
-As métricas secundárias corroboraram o quadro das primárias. A taxa de envio e a taxa de entrega mantiveram-se iguais à taxa ofertada (800 mensagens por segundo) em todas as células, com perda nula, inclusive sob a degradação dos cenários com TLS: com QoS~1, as mensagens atrasadas permaneceram enfileiradas e foram entregues ao fim da fila, sem descarte. O percentil 95 da latência acompanhou a mediana nos cenários sem TLS, permanecendo abaixo de 0,5~ms; nos cenários com TLS sob ataque, elevou-se a cerca de 3,5 a 4~ms (mediana entre execuções), com valores isolados mais altos em algumas execuções sob flood de CONNECT. O consumo adicional de memória foi desprezível em todas as células (variação de, no máximo, cerca de 9~MB, no cenário s3 sob flood de CONNECT). Os valores por célula estão no \cref{apendice:secundarias}.
+As métricas secundárias corroboraram o quadro das primárias. A taxa de envio manteve-se em 800 mensagens por segundo em todas as células, o que confirma que o publicador sustentou a cadência programada mesmo sob ataque. A taxa de entrega acompanhou a de envio e não houve perda, inclusive sob a degradação dos cenários com TLS: com QoS~1, as mensagens que não puderam ser processadas de imediato permaneceram enfileiradas e foram entregues com atraso, sem descarte. O percentil 95 da latência acompanhou a mediana nos cenários sem TLS, permanecendo abaixo de 0,5~ms; nos cenários com TLS sob ataque, elevou-se a cerca de 3,5 a 4~ms (mediana entre execuções), com valores isolados mais altos em algumas execuções sob flood de CONNECT. O consumo adicional de memória foi desprezível em todas as células (variação de, no máximo, cerca de 9~MB, no cenário s3 sob flood de CONNECT). Os valores por célula estão no \cref{apendice:secundarias}.
 
-O tempo de recuperação foi nulo em todas as 359 execuções: na intensidade de ataque sustentável por um atacante de uma única máquina, o \textit{broker} não chegou a entrar em colapso, e a primeira janela de um segundo após o encerramento do ataque já atendeu ao critério de normalidade (\cref{sec:trec}). Trata-se de um resultado de alta resiliência, porém de baixa capacidade de discriminação entre os cenários nesta intensidade, conforme retomado na discussão.
+O tempo de recuperação foi nulo em todas as 359 execuções: na intensidade de ataque sustentável por um atacante de uma única máquina, o \textit{broker} não chegou a entrar em colapso, e a primeira janela de um segundo após o encerramento do ataque já atendeu ao critério de normalidade (\cref{sec:trec}). O resultado indica alta resiliência, mas também baixa capacidade de discriminação dessa métrica entre os cenários nesta intensidade, conforme retomado no \cref{chap:discussao}.
 
 \section{Síntese}\label{sec:res-sintese}
 
@@ -134,7 +147,7 @@ A \cref{tab:res-sintese} resume os vereditos. O custo do TLS concentrou-se no es
 \textbf{Hipótese} & \textbf{Veredito} & \textbf{Observação} \\ \hline
 H1 & H0 rejeitada (12/12) & custo modesto em regime, grande sob ataque \\ \hline
 H2 & H0 não rejeitada em latência; efeito mínimo em CPU & proteção prática não confirmada \\ \hline
-H3 & H0 rejeitada (4/4) & maior efeito do estudo \\ \hline
+H3 & H0 rejeitada (4/4) & sem sobreposição entre cenários com e sem TLS \\ \hline
 \end{tabular}%
 }
 \end{table}

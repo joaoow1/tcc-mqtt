@@ -6,7 +6,7 @@ A Internet das Coisas (IoT) conecta um número crescente de dispositivos que col
 
 Apesar de sua ampla utilização, o MQTT não torna obrigatório o uso de criptografia em sua especificação, deixando a cargo da implementação a habilitação de mecanismos como a autenticação por usuário e senha e o uso de Transport Layer Security (TLS)~\citep{mqtt50spec}. Como consequência, é comum encontrar \textit{brokers} acessíveis publicamente sem qualquer autenticação, expostos à interceptação e à adulteração de dados~\citep{vaccari2020slowite}. Além disso, por concentrar todo o fluxo de mensagens, o \textit{broker} constitui um ponto único de falha naturalmente suscetível a ataques de negação de serviço (\textit{Denial of Service} -- DoS), em especial a ataques de inundação (\textit{flood}), nos quais um grande volume de conexões ou de mensagens é direcionado ao servidor com o objetivo de esgotar seus recursos e interromper o serviço~\citep{nguyen2026dos, vaccari2020slowite}.
 
-A adoção de autenticação e de TLS mitiga parte dessas ameaças, porém introduz custo adicional de processamento --- associado ao \textit{handshake} criptográfico, à cifragem das mensagens e à verificação de credenciais --- que pode degradar o desempenho do \textit{broker}, sobretudo em dispositivos restritos~\citep{petridou2025tls}. Estudos recentes avaliaram, de forma separada, a sobrecarga imposta pelo TLS ao MQTT~\citep{petridou2025tls} e a resiliência de diferentes \textit{brokers} diante de ataques de inundação~\citep{nguyen2026dos, patel2024resilience}. Faltavam, entretanto, avaliações que quantificassem de maneira sistemática como as diferentes configurações de segurança afetam, simultaneamente, o desempenho e a resiliência do \textit{broker} quando este se encontra sob ataque. Em outras palavras, não estava claro se habilitar segurança torna o \textit{broker} mais frágil ou mais robusto frente a uma inundação, tampouco qual é o preço, em termos de latência e de consumo de recursos, de operar de forma segura sob condições adversas.
+A adoção de autenticação e de TLS mitiga parte dessas ameaças, porém introduz custo adicional de processamento, associado ao \textit{handshake} criptográfico, à cifragem das mensagens e à verificação de credenciais, que pode degradar o desempenho do \textit{broker}, sobretudo em dispositivos restritos~\citep{petridou2025tls}. Estudos recentes avaliaram, de forma separada, a sobrecarga imposta pelo TLS ao MQTT~\citep{petridou2025tls} e a resiliência de diferentes \textit{brokers} diante de ataques de inundação~\citep{nguyen2026dos, patel2024resilience}. Faltavam, entretanto, avaliações que quantificassem de maneira sistemática como as diferentes configurações de segurança afetam, simultaneamente, o desempenho e a resiliência do \textit{broker} quando este se encontra sob ataque. Não estava claro, portanto, se habilitar segurança torna o \textit{broker} mais frágil ou mais robusto frente a uma inundação, tampouco qual é o preço, em termos de latência e de consumo de recursos, de operar de forma segura sob condições adversas.
 
 Essa lacuna afeta diretamente projetistas e administradores de soluções baseadas em MQTT, que precisam decidir entre privilegiar o desempenho ou a segurança, frequentemente sem dados quantitativos que fundamentem essa escolha. Diante desse contexto, este trabalho buscou responder à seguinte questão de pesquisa: \textit{qual é o impacto da utilização de autenticação e de criptografia TLS no desempenho e na resiliência de um broker MQTT quando submetido a cargas normais e a ataques de negação de serviço do tipo flood?} O estudo foi conduzido em um ambiente controlado, com um \textit{broker} MQTT e clientes simulados executados localmente, restringindo-se a ataques do tipo \textit{flood} e a mecanismos de segurança baseados em autenticação e em TLS.
 
@@ -27,28 +27,28 @@ Avaliar experimentalmente o impacto da autenticação e do uso de TLS no desempe
 
 \section{Hipóteses}\label{sec:hipoteses}
 
-A análise experimental foi orientada pelas seguintes hipóteses, formuladas como pares de hipótese nula (H\textsubscript{0}) e hipótese alternativa (H\textsubscript{1}) e submetidas a teste estatístico conforme o plano descrito no \cref{chap:materiais}:
+A análise experimental foi orientada pelas seguintes hipóteses, formuladas como pares de hipótese nula (H\textsubscript{0}) e hipótese alternativa (H\textsubscript{a}) e submetidas a teste estatístico conforme o plano descrito no \cref{chap:materiais}:
 
 \begin{itemize}[leftmargin=5em]
-    \item \textbf{Hipótese 1 --- custo do TLS:}
+    \item \textbf{H1 (custo do TLS):}
     \begin{itemize}
         \item H\textsubscript{0}: a habilitação de TLS não altera de forma significativa a latência nem o consumo de CPU do \textit{broker} em relação ao cenário sem segurança;
-        \item H\textsubscript{1}: a habilitação de TLS aumenta de forma significativa a latência e o consumo de CPU do \textit{broker} em relação ao cenário sem segurança, tanto sob carga normal quanto sob ataque;
+        \item H\textsubscript{a}: a habilitação de TLS aumenta de forma significativa a latência e o consumo de CPU do \textit{broker} em relação ao cenário sem segurança, tanto sob carga normal quanto sob ataque;
     \end{itemize}
-    \item \textbf{Hipótese 2 --- efeito protetor da autenticação:}
+    \item \textbf{H2 (efeito protetor da autenticação):}
     \begin{itemize}
         \item H\textsubscript{0}: a presença de autenticação não altera de forma significativa o impacto de ataques de \textit{flood} originados por clientes não autenticados;
-        \item H\textsubscript{1}: a presença de autenticação reduz de forma significativa o impacto de ataques de \textit{flood} originados por clientes não autenticados, por permitir a rejeição precoce de conexões inválidas;
+        \item H\textsubscript{a}: a presença de autenticação reduz de forma significativa o impacto de ataques de \textit{flood} originados por clientes não autenticados, por permitir a rejeição precoce de conexões inválidas;
     \end{itemize}
-    \item \textbf{Hipótese 3 --- sensibilidade do \textit{handshake}:}
+    \item \textbf{H3 (sensibilidade do \textit{handshake}):}
     \begin{itemize}
         \item H\textsubscript{0}: a habilitação de TLS não altera de forma significativa a degradação do \textit{broker} frente a ataques de inundação baseados no estabelecimento de conexões;
-        \item H\textsubscript{1}: o custo do \textit{handshake} criptográfico do TLS torna o \textit{broker} significativamente mais sensível a ataques de inundação baseados no estabelecimento de conexões.
+        \item H\textsubscript{a}: o custo do \textit{handshake} criptográfico do TLS torna o \textit{broker} significativamente mais sensível a ataques de inundação baseados no estabelecimento de conexões.
     \end{itemize}
 \end{itemize}
 
-Em síntese, os resultados confirmaram as hipóteses 1 e 3 e não sustentaram, em termos práticos, a hipótese 2: o custo do TLS concentrou-se no estabelecimento das conexões, modesto em operação normal e determinante sob inundação por conexões, e a autenticação não reduziu de forma relevante o impacto dos ataques, conforme detalhado nos \cref{chap:resultados,chap:discussao}.
+Em síntese, os resultados confirmaram as hipóteses H1 e H3 e não sustentaram, em termos práticos, a hipótese H2: o custo do TLS concentrou-se no estabelecimento das conexões, modesto em operação normal e determinante sob inundação por conexões, e a autenticação não reduziu de forma relevante o impacto dos ataques, conforme detalhado nos \cref{chap:resultados,chap:discussao}.
 
 \section{Organização do texto}\label{sec:organizacao}
 
-O restante deste documento está organizado da seguinte forma. O \cref{chap:fundamentacao} apresenta os fundamentos teóricos necessários ao entendimento do trabalho --- o protocolo MQTT, os mecanismos de autenticação e de TLS, os ataques de negação de serviço e as métricas de avaliação. O \cref{chap:relacionados} discute os trabalhos relacionados e a lacuna que motivou o estudo. O \cref{chap:materiais} descreve o ambiente experimental, o protocolo de coleta e o tratamento estatístico. O \cref{chap:resultados} apresenta os resultados, interpretados no \cref{chap:discussao}. Por fim, o \cref{chap:conclusao} sintetiza as conclusões, as limitações e as perspectivas de trabalhos futuros.
+O restante deste documento está organizado da seguinte forma. O \cref{chap:fundamentacao} apresenta os fundamentos teóricos necessários ao entendimento do trabalho: o protocolo MQTT, os mecanismos de autenticação e de TLS, os ataques de negação de serviço e as métricas de avaliação. O \cref{chap:relacionados} discute os trabalhos relacionados e a lacuna que motivou o estudo. O \cref{chap:materiais} descreve o ambiente experimental, o protocolo de coleta e o tratamento estatístico. O \cref{chap:resultados} apresenta os resultados, interpretados no \cref{chap:discussao}. Por fim, o \cref{chap:conclusao} sintetiza as conclusões, as limitações e as perspectivas de trabalhos futuros.

@@ -72,7 +72,7 @@ Durante a calibração da carga normal, observou-se que, com o gerenciamento de 
 \caption[Efeito do regime de energia na latência e na CPU do \textit{broker}]{Latência mediana (a) e CPU do \textit{broker} (b) em função da taxa de publicação, no cenário sem segurança e sem ataque, com o gerenciamento de energia padrão e com o regime de energia fixo (média $\pm$ desvio-padrão entre execuções).}\label{fig:ap-energia}
 \end{figure}
 
-Com o gerenciamento padrão, a latência mediana permaneceu em torno de 0,57~ms até 400~msg/s e caiu abruptamente para cerca de 0,34~ms a partir de 800~msg/s, comportamento atribuído aos processadores que entravam em estados de repouso profundos entre mensagens em taxas baixas e permaneciam ativos em taxas altas. Com o regime fixo, esse degrau desapareceu, e a latência variou de forma contínua e em patamar inferior (\cref{tab:ap-energia}). O consumo de CPU por mensagem também se alterou: a 400~msg/s, o \textit{broker} consumiu 6,06\% de um núcleo com o gerenciamento padrão e 2,90\% com o regime fixo. Como o efeito do regime de energia seria confundido com o efeito dos cenários de segurança --- que alteram a carga de trabalho e, portanto, o tempo ocioso dos processadores ---, o regime fixo foi adotado e verificado em cada execução, sem nenhum uso de estados de repouso profundos registrado na coleta principal.
+Com o gerenciamento padrão, a latência mediana permaneceu em torno de 0,57~ms até 400~msg/s e caiu abruptamente para cerca de 0,34~ms a partir de 800~msg/s, comportamento atribuído aos processadores que entravam em estados de repouso profundos entre mensagens em taxas baixas e permaneciam ativos em taxas altas. Com o regime fixo, esse degrau desapareceu, e a latência variou de forma contínua e em patamar inferior (\cref{tab:ap-energia}). O consumo de CPU por mensagem também se alterou: a 400~msg/s, o \textit{broker} consumiu 6,06\% de um núcleo com o gerenciamento padrão e 2,90\% com o regime fixo. Como o efeito do regime de energia seria confundido com o efeito dos cenários de segurança, que alteram a carga de trabalho e, portanto, o tempo ocioso dos processadores, o regime fixo foi adotado e verificado em cada execução, sem nenhum uso de estados de repouso profundos registrado na coleta principal.
 
 \begin{table}[H]
 \centering
@@ -90,9 +90,9 @@ Com o gerenciamento padrão, a latência mediana permaneceu em torno de 0,57~ms 
 \end{tabular}
 \end{table}
 
-\chapter{Análise de robustez dos testes de hipótese}\label{apendice:robustez}
+\chapter{Análises de robustez e de deriva temporal}\label{apendice:robustez}
 
-O plano de análise previu a escolha do teste por comparação a partir do teste de normalidade de Shapiro-Wilk: t de Welch quando os dois grupos foram compatíveis com a normalidade, e Mann-Whitney nos demais casos. Como essa escolha depende dos próprios dados, as 24 comparações confirmatórias foram repetidas aplicando-se um único teste a todas elas --- primeiro o de Mann-Whitney, depois o t de Welch ---, mantendo a correção de Holm dentro de cada família e o requisito de que a diferença estivesse na direção prevista. A \cref{tab:ap-robustez} apresenta o resultado.
+O plano de análise previu a escolha do teste por comparação a partir do teste de normalidade de Shapiro-Wilk: t de Welch quando os dois grupos foram compatíveis com a normalidade, e Mann-Whitney nos demais casos. Como essa escolha depende dos próprios dados, as 24 comparações confirmatórias foram repetidas aplicando-se um único teste a todas elas, primeiro o de Mann-Whitney e depois o t de Welch, mantendo a correção de Holm dentro de cada família e o requisito de que a diferença estivesse na direção prevista. A \cref{tab:ap-robustez} apresenta o resultado.
 
 \begin{table}[H]
 \centering
@@ -139,6 +139,8 @@ Foi verificada, ainda, a sensibilidade das conclusões a uma execução realizad
 
 Por fim, o plano previa, para a H1 em carga normal, o uso das fases F2 a F4; a implementação utilizou apenas F3, a mesma janela das condições com ataque. Com a média das latências medianas de F2 a F4, a diferença entre os cenários com e sem TLS foi de 0,067~ms em ambos os pares, contra 0,068~ms em F3, e a CPU em F2 diferiu em 3,7 a 4,1 pontos percentuais, contra 3,9 a 4,0 em F3, com $p < 0{,}001$ em todos os casos, sem alteração das decisões.
 
+Verificou-se, também, a ocorrência de deriva temporal ao longo da coleta, que se estendeu por cerca de 18~horas. Para cada uma das doze células e para cada métrica primária (L50 e CPU do \textit{broker} em F3), calculou-se a correlação de Spearman entre o número do bloco, que segue a ordem cronológica, e o valor da métrica, além da variação da mediana entre o primeiro terço (blocos 1 a 10) e o último terço (blocos 21 a 30) da coleta. Das 24 correlações, duas foram significativas ao nível de 5\%, sem correção para comparações múltiplas: a latência em s3 sob flood de CONNECT ($\rho = 0{,}39$; $p = 0{,}034$; variação de $+1{,}3\%$) e a CPU em s4 sob carga normal ($\rho = 0{,}49$; $p = 0{,}006$; variação de $+2{,}1\%$). Na ausência de deriva, seriam esperadas cerca de 1,2 correlações significativas apenas por acaso. A maior variação entre terços, em qualquer célula, foi de $+2{,}9\%$ (CPU em s2 sob flood de CONNECT, correlação não significativa), magnitude muito inferior às diferenças entre cenários examinadas nas hipóteses. Como cada bloco contém as doze células, uma deriva residual afetaria todos os cenários de forma semelhante e não favoreceria nenhuma comparação.
+
 \chapter{Métricas secundárias}\label{apendice:secundarias}
 
 A \cref{tab:ap-secundarias} reúne as métricas secundárias por célula experimental, na fase de ataque (F3) ou na janela equivalente das execuções sem ataque, e a \cref{tab:ap-atacante} descreve a atuação do gerador de ataque. As taxas de envio e de entrega mantiveram-se na carga nominal de 800~msg/s, a perda foi nula e o tempo de recuperação foi zero em todas as 359 execuções analisadas, de modo que essas métricas não discriminaram os cenários na intensidade de ataque adotada.
@@ -168,13 +170,13 @@ s4 & C2 & 29 & 3,84 $\pm$ 0,13 & 0,23 $\pm$ 0,04 & 800,0 & 800,0 & 0 & 0 & 64,4 
 \begin{flushleft}\footnotesize Envio e entrega em mensagens por segundo; perda em mensagens.\end{flushleft}
 \end{table}
 
-A latência no percentil 95 acompanhou a mediana nos cenários sem TLS, mas, nos cenários com TLS sob inundação por conexões, apresentou média e dispersão elevadas, influenciadas por poucas execuções com picos isolados --- na célula s3/C1, duas execuções superaram 20~ms, a maior delas a desconectada da rede elétrica, com 186~ms ---, o que é coerente com os picos intermitentes observados nas séries temporais. A variação média da memória do \textit{broker} foi inferior a 8~MB em todas as células, com máximo individual de 9,0~MB; os maiores acréscimos ocorreram nos cenários sem autenticação sob inundação por conexões, nos quais as conexões do atacante eram aceitas.
+A latência no percentil 95 acompanhou a mediana nos cenários sem TLS, mas, nos cenários com TLS sob inundação por conexões, apresentou média e dispersão elevadas, influenciadas por poucas execuções com picos isolados (na célula s3/C1, duas execuções superaram 20~ms, a maior delas a desconectada da rede elétrica, com 186~ms), o que é coerente com os picos intermitentes observados nas séries temporais. A variação média da memória do \textit{broker} foi inferior a 8~MB em todas as células, com máximo individual de 9,0~MB; os maiores acréscimos ocorreram nos cenários sem autenticação sob inundação por conexões, nos quais as conexões do atacante eram aceitas.
 
 \begin{table}[H]
 \centering
 \caption[Atuação do gerador de ataque por cenário e condição]{Atuação do gerador de ataque na fase F3: taxa lançada, desfecho médio das 12.000 tentativas por execução, tempo mediano de estabelecimento da conexão (\textit{handshake}) e CPU dos contêineres do atacante e dos clientes legítimos (média entre execuções).}\label{tab:ap-atacante}
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{|l|l|c|c|c|c|c|c|}
 \hline
 \rowcolor[HTML]{C0C0C0}

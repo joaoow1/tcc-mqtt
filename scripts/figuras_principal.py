@@ -21,9 +21,9 @@ plt.rcParams.update({
 # Okabe-Ito (seguro para daltônicos)
 COR = {"s1": "#0072B2", "s2": "#56B4E9", "s3": "#D55E00", "s4": "#E69F00"}
 ROT = {"s1": "s1 sem seg.", "s2": "s2 auth", "s3": "s3 TLS", "s4": "s4 auth+TLS"}
-OUT = "/mnt/user-data/outputs/"
+OUT = "monografia/"
 
-d = pd.read_csv(sys.argv[1] if len(sys.argv) > 1 else "/mnt/user-data/uploads/tcc-mqtt/data/processed/principal_runs.csv")
+d = pd.read_csv(sys.argv[1] if len(sys.argv) > 1 else "data/processed/principal_runs.csv")
 cen = ["s1", "s2", "s3", "s4"]
 
 
